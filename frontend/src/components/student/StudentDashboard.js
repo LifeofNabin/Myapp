@@ -1,4 +1,6 @@
 // FILE PATH: frontend/src/components/student/StudentDashboard.js
+// ✅ FIXED: Added metrics state to lift data from WebcamMonitor to MetricsPanel
+
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { 
@@ -38,18 +40,32 @@ const StudentDashboard = () => {
     rank: 0
   });
 
+  // ✅ NEW: State to hold current metrics from WebcamMonitor
+  const [currentMetrics, setCurrentMetrics] = useState({
+    faceDetected: false,
+    lookingAtScreen: false,
+    postureScore: 0,
+    neckAngle: 0,
+    backAngle: 0,
+    hasPhone: false,
+    engagementScore: 0,
+    attentionRate: 0,
+    blinkRate: 0,
+    distractionCount: 0
+  });
+
   useEffect(() => {
+    checkActiveSession();
     fetchUserData();
   }, []);
 
   useEffect(() => {
-    if (user) {
-      checkActiveSession();
+    if (user && !activeSession) {
       fetchRooms();
       fetchRoutines();
       fetchStats();
     }
-  }, [user]);
+  }, [user, activeSession]);
 
   const fetchUserData = async () => {
     try {
@@ -65,18 +81,47 @@ const StudentDashboard = () => {
     try {
       const response = await sessionsAPI.getActiveSession();
       if (response.data.success && response.data.session) {
-        console.log('📌 Found active session:', response.data.session);
-        // Restore active session state
         const session = response.data.session;
+        console.log('📌 Found active session, fetching full details...', session);
+        
+        let sessionType = 'self-study';
+        let roomDetails = null;
+        let routineDetails = null;
+
+        if (session.room_id) {
+          try {
+            const roomResponse = await roomsAPI.getById(session.room_id._id || session.room_id);
+            roomDetails = roomResponse.data.room || roomResponse.data;
+            sessionType = 'room';
+          } catch (e) {
+            console.error("Failed to fetch details for active session's room:", e);
+            alert("Could not resume your active session. The room may no longer be available.");
+            return;
+          }
+        } else if (session.document_id) {
+            try {
+                const routineResponse = await routinesAPI.getById(session.document_id);
+                routineDetails = routineResponse.data;
+            } catch (e) {
+                console.error("Failed to fetch details for active session's routine:", e);
+                alert("Could not resume your active session. The routine may have been deleted.");
+                return;
+            }
+        }
+        
         setActiveSession({
-          type: session.room_id ? 'room' : 'self-study',
+          type: sessionType,
           sessionId: session._id,
           session: session,
-          room: session.room_id
+          room: roomDetails,
+          routine: routineDetails,
+          documentPath: roomDetails?.pdf_path || routineDetails?.pdf_path
         });
       }
     } catch (error) {
-      console.error('Error checking active session:', error);
+      if (error.response?.status !== 404) {
+        console.error('Error checking active session:', error);
+      }
     }
   };
 
@@ -84,15 +129,10 @@ const StudentDashboard = () => {
     try {
       console.log('🔍 Fetching rooms...');
       const response = await roomsAPI.getAll();
-      
       const roomsData = response.data.rooms || response.data || [];
-      
       const studentRooms = Array.isArray(roomsData) 
         ? roomsData.filter(room => {
-            if (!room.allowed_students || room.allowed_students.length === 0) {
-              return false;
-            }
-            
+            if (!room.allowed_students || room.allowed_students.length === 0) return false;
             return room.allowed_students.some(student => {
               if (typeof student === 'object' && student !== null) {
                 const studentId = student._id?.toString() || student.toString();
@@ -102,7 +142,6 @@ const StudentDashboard = () => {
             });
           })
         : [];
-      
       console.log('✅ Student rooms:', studentRooms);
       setRooms(studentRooms);
     } catch (error) {
@@ -127,7 +166,6 @@ const StudentDashboard = () => {
     try {
       const response = await interactionsAPI.getOverallAnalytics();
       const analytics = response.data.analytics || {};
-      
       setStats({
         totalHours: (analytics.totalHours || 0).toFixed(1),
         thisWeek: (analytics.thisWeek || 0).toFixed(1),
@@ -146,24 +184,16 @@ const StudentDashboard = () => {
       alert('Please enter a room code');
       return;
     }
-
     try {
       setJoiningRoom(true);
-      const response = await roomsAPI.joinRoom(roomCode);
-      
+      await roomsAPI.joinRoom(roomCode);
       setShowJoinRoom(false);
       setRoomCode('');
       await fetchRooms();
       alert('Successfully joined room!');
     } catch (error) {
-      const errorMessage = error.response?.data?.message;
-      if (errorMessage === 'Already joined this room') {
-        alert('You have already joined this room.');
-        setShowJoinRoom(false);
-        setRoomCode('');
-      } else {
-        alert(errorMessage || 'Failed to join room. Please try again.');
-      }
+      const errorMessage = error.response?.data?.message || 'Failed to join room.';
+      alert(errorMessage);
     } finally {
       setJoiningRoom(false);
     }
@@ -174,31 +204,19 @@ const StudentDashboard = () => {
       alert('This room has no study materials yet. Please contact your teacher.');
       return;
     }
-    
     try {
       console.log('🚀 Starting session for room:', room._id);
-      console.log('🔍 Room data:', room);
-      
-      // ✅ CORRECT: Send data matching Session model requirements
       const sessionData = {
         room_id: room._id,
-        document_id: room._id, // Using room ID as document ID
-        document_path: room.pdf_path // Required by Session model
+        document_id: room._id,
+        document_path: room.pdf_path
       };
-      
-      console.log('📤 Session request data:', sessionData);
-      
       const response = await sessionsAPI.createSession(sessionData);
-      console.log('✅ Session response:', response.data);
-      
       if (!response.data.success) {
         throw new Error(response.data.message || 'Failed to create session');
       }
-
       const session = response.data.session;
       console.log('✅ Session created with ID:', session._id);
-      
-      setSelectedRoom(room);
       setActiveSession({ 
         type: 'room', 
         room, 
@@ -208,8 +226,6 @@ const StudentDashboard = () => {
       });
     } catch (error) {
       console.error('❌ Error starting session:', error);
-      console.error('❌ Error response:', error.response?.data);
-      
       const errorMsg = error.response?.data?.message || error.message || 'Unknown error';
       alert(`Failed to start session: ${errorMsg}`);
     }
@@ -218,22 +234,16 @@ const StudentDashboard = () => {
   const handleStartSelfStudy = async (routine, subject) => {
     try {
       console.log('🚀 Starting self-study session for routine:', routine._id);
-      
       const documentPath = routine.pdf_path || `/uploads/pdfs/${routine._id}.pdf`;
-      
       const sessionData = {
         document_id: routine._id,
         document_path: documentPath
       };
-      
       const response = await sessionsAPI.createSession(sessionData);
-      
       if (!response.data.success) {
         throw new Error(response.data.message || 'Failed to create session');
       }
-
       const session = response.data.session;
-      
       setActiveSession({ 
         type: 'self-study', 
         routine, 
@@ -252,8 +262,6 @@ const StudentDashboard = () => {
     if (activeSession?.sessionId) {
       try {
         const response = await sessionsAPI.endSession(activeSession.sessionId);
-        console.log('✅ Session ended:', response.data);
-        
         if (response.data.success) {
           alert(`Session ended! Duration: ${Math.floor(response.data.session.duration_seconds / 60)} minutes`);
         }
@@ -262,12 +270,29 @@ const StudentDashboard = () => {
         alert('Session ended but there was an error updating the server.');
       }
     }
-    
     setActiveSession(null);
     setSelectedRoom(null);
-    fetchStats();
-    fetchRoutines();
-    fetchRooms();
+    // ✅ Reset metrics when session ends
+    setCurrentMetrics({
+      faceDetected: false,
+      lookingAtScreen: false,
+      postureScore: 0,
+      neckAngle: 0,
+      backAngle: 0,
+      hasPhone: false,
+      engagementScore: 0,
+      attentionRate: 0,
+      blinkRate: 0,
+      distractionCount: 0
+    });
+  };
+
+  // ✅ NEW: Callback to receive metrics from WebcamMonitor
+  const handleMetricsUpdate = (newMetrics) => {
+    setCurrentMetrics(prev => ({
+      ...prev,
+      ...newMetrics
+    }));
   };
 
   const handleLogout = () => {
@@ -286,7 +311,7 @@ const StudentDashboard = () => {
 
   const subjects = [...new Set(rooms.map(room => room.subject).filter(Boolean))];
 
-  if (loading) {
+  if (loading && !activeSession) {
     return (
       <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 flex items-center justify-center">
         <div className="text-center">
@@ -297,27 +322,27 @@ const StudentDashboard = () => {
     );
   }
 
-  // ✅ ACTIVE SESSION VIEW: PDF + Webcam + Metrics
   if (activeSession) {
     return (
       <div className="min-h-screen bg-gray-900">
         <div className="flex h-screen">
-          {/* Main Content - PDF Viewer */}
           <div className="flex-1">
             <StudentPDFViewer
               session={activeSession}
               onEndSession={handleEndSession}
             />
           </div>
-          
-          {/* Sidebar - Webcam + Metrics */}
           <div className="w-96 bg-gray-800 p-4 space-y-4 overflow-y-auto">
+            {/* ✅ CHANGED: Pass onMetricsUpdate callback */}
             <WebcamMonitor 
               session={activeSession} 
-              sessionId={activeSession.sessionId} 
+              sessionId={activeSession.sessionId}
+              onMetricsUpdate={handleMetricsUpdate}
             />
+            {/* ✅ CHANGED: Pass metrics as prop */}
             <MetricsPanel 
-              sessionId={activeSession.sessionId} 
+              sessionId={activeSession.sessionId}
+              metrics={currentMetrics}
             />
           </div>
         </div>
@@ -358,7 +383,6 @@ const StudentDashboard = () => {
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100">
-      {/* Header */}
       <header className="bg-white shadow-md sticky top-0 z-10">
         <div className="max-w-7xl mx-auto px-6 py-4 flex items-center justify-between">
           <div className="flex items-center space-x-3">
@@ -370,7 +394,6 @@ const StudentDashboard = () => {
               <p className="text-xs text-gray-500">Smart Learning Platform</p>
             </div>
           </div>
-          
           <div className="flex items-center space-x-4">
             <Notifications />
             <button className="p-2 hover:bg-gray-100 rounded-full transition-colors">
@@ -395,9 +418,7 @@ const StudentDashboard = () => {
           </div>
         </div>
       </header>
-
       <div className="max-w-7xl mx-auto px-6 py-8">
-        {/* Welcome Banner */}
         <div className="bg-gradient-to-r from-blue-600 to-purple-600 rounded-2xl shadow-xl p-8 mb-8 text-white">
           <div className="flex items-center justify-between">
             <div>
@@ -413,8 +434,6 @@ const StudentDashboard = () => {
             )}
           </div>
         </div>
-
-        {/* Stats Cards */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
           <div className="bg-white rounded-xl shadow-md p-6 border-l-4 border-blue-500 hover:shadow-lg transition-shadow">
             <div className="flex items-center justify-between">
@@ -426,7 +445,6 @@ const StudentDashboard = () => {
               <Clock className="h-12 w-12 text-blue-500 opacity-80" />
             </div>
           </div>
-
           <div className="bg-white rounded-xl shadow-md p-6 border-l-4 border-green-500 hover:shadow-lg transition-shadow">
             <div className="flex items-center justify-between">
               <div>
@@ -437,7 +455,6 @@ const StudentDashboard = () => {
               <Calendar className="h-12 w-12 text-green-500 opacity-80" />
             </div>
           </div>
-
           <div className="bg-white rounded-xl shadow-md p-6 border-l-4 border-purple-500 hover:shadow-lg transition-shadow">
             <div className="flex items-center justify-between">
               <div>
@@ -448,7 +465,6 @@ const StudentDashboard = () => {
               <TrendingUp className="h-12 w-12 text-purple-500 opacity-80" />
             </div>
           </div>
-
           <div className="bg-white rounded-xl shadow-md p-6 border-l-4 border-orange-500 hover:shadow-lg transition-shadow">
             <div className="flex items-center justify-between">
               <div>
@@ -460,8 +476,6 @@ const StudentDashboard = () => {
             </div>
           </div>
         </div>
-
-        {/* Quick Actions */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
           <button
             onClick={() => setShowJoinRoom(true)}
@@ -474,7 +488,6 @@ const StudentDashboard = () => {
               <span className="text-lg font-semibold">Join Room</span>
             </div>
           </button>
-
           <button
             onClick={() => setShowStudyPlan(true)}
             className="bg-gradient-to-r from-green-600 to-green-700 hover:from-green-700 hover:to-green-800 text-white rounded-xl shadow-lg p-6 flex items-center justify-between transition-all transform hover:scale-105"
@@ -486,7 +499,6 @@ const StudentDashboard = () => {
               <span className="text-lg font-semibold">Study Plan</span>
             </div>
           </button>
-
           <button
             onClick={() => setShowAnalytics(true)}
             className="bg-gradient-to-r from-purple-600 to-purple-700 hover:from-purple-700 hover:to-purple-800 text-white rounded-xl shadow-lg p-6 flex items-center justify-between transition-all transform hover:scale-105"
@@ -499,15 +511,12 @@ const StudentDashboard = () => {
             </div>
           </button>
         </div>
-
-        {/* My Rooms */}
         <div className="bg-white rounded-xl shadow-md p-6 mb-8">
           <div className="flex items-center justify-between mb-6">
             <h2 className="text-2xl font-bold text-gray-800 flex items-center">
               <Users className="h-6 w-6 mr-2 text-blue-600" />
               My Classrooms
             </h2>
-            
             {rooms.length > 0 && (
               <div className="flex items-center space-x-3">
                 <div className="relative">
@@ -520,7 +529,6 @@ const StudentDashboard = () => {
                     className="pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent text-sm"
                   />
                 </div>
-                
                 {subjects.length > 0 && (
                   <select
                     value={filterSubject}
@@ -536,7 +544,6 @@ const StudentDashboard = () => {
               </div>
             )}
           </div>
-
           {filteredRooms.length === 0 ? (
             <div className="text-center py-12">
               <Users className="h-16 w-16 text-gray-300 mx-auto mb-4" />
@@ -580,8 +587,6 @@ const StudentDashboard = () => {
             </div>
           )}
         </div>
-
-        {/* Daily Routines */}
         <div className="bg-white rounded-xl shadow-md p-6 mb-8">
           <div className="flex items-center justify-between mb-6">
             <h2 className="text-2xl font-bold text-gray-800 flex items-center">
@@ -595,7 +600,6 @@ const StudentDashboard = () => {
               Add Routine
             </button>
           </div>
-
           {routines.length === 0 ? (
             <div className="text-center py-12">
               <Clock className="h-16 w-16 text-gray-300 mx-auto mb-4" />
@@ -631,8 +635,6 @@ const StudentDashboard = () => {
           )}
         </div>
       </div>
-
-      {/* Join Room Modal */}
       {showJoinRoom && (
         <div className="fixed inset-0 bg-black bg-opacity-40 flex items-center justify-center z-50">
           <div className="bg-white rounded-xl p-6 w-96 shadow-lg">

@@ -1,3 +1,6 @@
+// FILE PATH: frontend/src/services/api.js
+// --- PASTE THIS ENTIRE, COMPLETE FILE ---
+
 import axios from 'axios';
 
 // ===========================
@@ -50,19 +53,13 @@ api.interceptors.response.use(
 
     const originalRequest = error.config;
 
-    // Handle token refresh
     if (error.response?.status === 401 && !originalRequest._retry) {
       originalRequest._retry = true;
       console.log('🔄 Attempting token refresh...');
-
       try {
         const refreshToken = localStorage.getItem('refreshToken');
         if (refreshToken) {
-          const response = await axios.post(
-            `${process.env.REACT_APP_API_URL}/auth/refresh`,
-            { refreshToken }
-          );
-
+          const response = await axios.post(`${process.env.REACT_APP_API_URL}/auth/refresh`, { refreshToken });
           const { accessToken } = response.data;
           localStorage.setItem('token', accessToken);
           originalRequest.headers.Authorization = `Bearer ${accessToken}`;
@@ -73,12 +70,10 @@ api.interceptors.response.use(
         console.error('❌ Token refresh failed:', refreshError);
         localStorage.removeItem('token');
         localStorage.removeItem('refreshToken');
-        // window.location.href = '/login'; // optional redirect
         return Promise.reject(refreshError);
       }
     }
 
-    // Redirect if still unauthorized after refresh
     if (error.response?.status === 401 && originalRequest._retry) {
       console.log('🚪 Unauthorized after retry - redirecting to login');
       localStorage.removeItem('token');
@@ -114,14 +109,9 @@ export const roomsAPI = {
   update: (id, data) => api.put(`/rooms/${id}`, data),
   delete: (id) => api.delete(`/rooms/${id}`),
   joinRoom: (code) => api.post('/rooms/join', { code }),
-  uploadPDF: (roomId, formData) =>
-    api.post(`/rooms/${roomId}/pdf/upload`, formData, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-    }),
-  addStudent: (roomId, email) =>
-    api.post(`/rooms/${roomId}/add-student`, { studentEmail: email }),
-  removeStudent: (roomId, studentId) =>
-    api.post(`/rooms/${roomId}/remove-student`, { studentId }),
+  uploadPDF: (roomId, formData) => api.post(`/rooms/${roomId}/pdf/upload`, formData, { headers: { 'Content-Type': 'multipart/form-data' } }),
+  addStudent: (roomId, email) => api.post(`/rooms/${roomId}/add-student`, { studentEmail: email }),
+  removeStudent: (roomId, studentId) => api.post(`/rooms/${roomId}/remove-student`, { studentId }),
   getStudents: (roomId) => api.get(`/rooms/${roomId}/students`),
   getMetrics: (roomId) => api.get(`/rooms/${roomId}/metrics`),
   getStats: () => api.get('/rooms/stats'),
@@ -131,48 +121,38 @@ export const roomsAPI = {
 // Routines API
 // ===========================
 export const routinesAPI = {
-  getAll: () => api.get('/selfstudy'),
-  getById: (id) => api.get(`/selfstudy/${id}`),
-  create: (data) => api.post('/selfstudy/create', data),
-  update: (id, data) => api.put(`/selfstudy/${id}`, data),
-  delete: (id) => api.delete(`/selfstudy/${id}`),
-  uploadPDFs: (formData) =>
-    api.post('/selfstudy/upload-pdfs', formData, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-    }),
+  // FIX: Changed all '/selfstudy' paths to '/routines' to match your backend server.js
+  getAll: () => api.get('/routines'),
+  getById: (id) => api.get(`/routines/${id}`),
+  create: (data) => api.post('/routines', data),
+  update: (id, data) => api.put(`/routines/${id}`, data),
+  delete: (id) => api.delete(`/routines/${id}`),
+  uploadPDFs: (formData) => api.post('/routines/upload-pdfs', formData, { headers: { 'Content-Type': 'multipart/form-data' } }),
 };
 
 // ===========================
 // Sessions API (final merged)
 // ===========================
 export const sessionsAPI = {
-  createSession: (roomId) => api.post('/sessions/start', { roomId }),
-  startSession: (data) => api.post('/sessions/start', data),
-  endSession: (sessionId) => api.post(`/sessions/${sessionId}/end`),
+  createSession: (data) => api.post('/sessions', data),
+  startSession: (data) => api.post('/sessions', data),
+  endSession: (sessionId) => api.patch(`/sessions/${sessionId}/end`),
   getById: (sessionId) => api.get(`/sessions/${sessionId}`),
   getRecent: () => api.get('/sessions/recent'),
+  getActiveSession: () => api.get('/sessions/active/current'),
 };
 
 // ===========================
 // Interactions API
 // ===========================
 export const interactionsAPI = {
-  saveInteraction: (sessionId, type, data) =>
-    api.post(`/interactions/${sessionId}`, { type, data }),
-
-  saveBatch: (sessionId, interactions) =>
-    api.post(`/interactions/${sessionId}/batch`, { interactions }),
-
+  saveInteraction: (sessionId, type, data) => api.post(`/interactions/${sessionId}`, { type, data }),
+  saveBatch: (sessionId, interactions) => api.post(`/interactions/${sessionId}/batch`, { interactions }),
   getBySession: (sessionId) => api.get(`/interactions/${sessionId}`),
-
+  // FIX: Added the missing function definition to prevent "is not a function" errors.
   getOverallAnalytics: () => api.get('/interactions/analytics/overall'),
-
-  getAnalytics: (sessionId) =>
-    api.get(`/interactions/${sessionId}/analytics`),
-
-  getHighlights: (sessionId) =>
-    api.get(`/interactions/${sessionId}/highlights`),
-
+  getAnalytics: (sessionId) => api.get(`/interactions/${sessionId}/analytics`),
+  getHighlights: (sessionId) => api.get(`/interactions/${sessionId}/highlights`),
   shareReport: (data) => api.post('/interactions/share-report', data),
 };
 
@@ -180,8 +160,7 @@ export const interactionsAPI = {
 // AI API
 // ===========================
 export const aiAPI = {
-  generateInsights: (sessionId) =>
-    api.post('/ai/generate-insights', { sessionId }),
+  generateInsights: (sessionId) => api.post('/ai/generate-insights', { sessionId }),
   getSummary: (data) => api.post('/ai/summary', data),
 };
 

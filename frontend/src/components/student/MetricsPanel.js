@@ -1,10 +1,9 @@
 /**
  * FILE PATH: frontend/src/components/student/MetricsPanel.js
- * * Real-time metrics display panel with live graphs and visualizations
- * Shows engagement, attention, posture, and health metrics
+ * ✅ FIXED: Now receives metrics as a prop from parent instead of managing its own state
  */
 
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Eye,
   Activity,
@@ -20,53 +19,18 @@ import {
   Heart,
   Brain
 } from 'lucide-react';
-
-// ⭐️ NEW IMPORTS
-import { getSocket } from '../../services/socket'; 
-import { processIncomingMetric, calculateCurrentAnalytics } from '../../utils/metricsCalculator'; 
 import './MetricsPanel.css';
 
 /**
- * Initial state structure for raw metrics and calculated analytics
- */
-const initialMetricState = {
-    // Raw metrics from webcam/mediapipe
-    faceDetected: false,
-    lookingAtScreen: false,
-    postureScore: 0,
-    neckAngle: 0,
-    backAngle: 0,
-    hasPhone: false,
-};
-
-const initialAnalyticsState = {
-    // Calculated aggregates
-    engagementScore: 0,
-    attentionRate: 0,
-    blinkRate: 0,
-    distractionCount: 0,
-    duration: 0, // Should be managed by a timer
-};
-
-
-/**
  * MetricsPanel Component
- * * ⭐️ UPDATED PROPS: Now accepts sessionId and manages its own state
+ * ✅ CHANGED: Now accepts metrics as a prop instead of calculating them internally
  */
 const MetricsPanel = ({ 
-  sessionId, 
-  startTime, // Use startTime to calculate duration locally
-  isWebcamActive, // Indicates if the webcam source is running
+  sessionId,
+  metrics = {}, // ✅ NEW: Receive metrics from parent
   className = '' 
 }) => {
-  // ⭐️ Internal State for metrics and analytics
-  const [metrics, setMetrics] = useState(initialMetricState);
-  const [analytics, setAnalytics] = useState(initialAnalyticsState);
   const [duration, setDuration] = useState(0);
-
-  // ⭐️ Ref to store the history of all received metrics for calculation
-  const metricsHistoryRef = useRef([]);
-
   const [chartData, setChartData] = useState({
     engagement: [],
     attention: [],
@@ -75,70 +39,36 @@ const MetricsPanel = ({
   });
 
   const chartUpdateIntervalRef = useRef(null);
-  const maxDataPoints = 60; 
+  const maxDataPoints = 60;
 
-  // ----------------------------------------------------------------------
-  // 1. Socket Connection and Real-time Metric Listener
-  // ----------------------------------------------------------------------
-  useEffect(() => {
-    if (!sessionId) return;
-    
-    const socket = getSocket();
-    
-    // Join the session channel to receive updates
-    socket.emit('joinSession', { sessionId });
-    
-    // Handler for incoming real-time metric updates
-    const handleMetricUpdate = (update) => {
-        if (update.type === 'face_metric') {
-            const newMetric = update.data;
-            const newTimestamp = update.timestamp;
+  // ✅ Extract values from metrics prop with defaults
+  const {
+    faceDetected = false,
+    lookingAtScreen = false,
+    postureScore = 0,
+    neckAngle = 0,
+    backAngle = 0,
+    hasPhone = false,
+    engagementScore = 0,
+    attentionRate = 0,
+    blinkRate = 0,
+    faceCount = 0
+  } = metrics;
 
-            // 1. Update the latest raw metrics state
-            setMetrics(prev => ({ 
-                ...prev, 
-                ...newMetric, 
-                postureScore: newMetric.postureScore || prev.postureScore 
-            }));
-
-            // 2. Add to history for aggregate calculation
-            metricsHistoryRef.current.push({ ...newMetric, timestamp: newTimestamp });
-
-            // 3. Calculate and update overall analytics every time a metric arrives
-            const newAnalytics = calculateCurrentAnalytics(metricsHistoryRef.current, startTime);
-            setAnalytics(newAnalytics);
-        }
-    };
-
-    socket.on('session-metric-update', handleMetricUpdate);
-
-    return () => {
-      socket.off('session-metric-update', handleMetricUpdate);
-      // Note: We don't disconnect the socket here as other components might use it.
-    };
-  }, [sessionId, startTime]);
-
-
-  // ----------------------------------------------------------------------
-  // 2. Duration Timer
-  // ----------------------------------------------------------------------
+  // Duration Timer
   useEffect(() => {
     if (!sessionId) return;
 
     const timer = setInterval(() => {
-        setDuration(prev => prev + 1);
+      setDuration(prev => prev + 1);
     }, 1000);
 
     return () => clearInterval(timer);
   }, [sessionId]);
 
-
-  // ----------------------------------------------------------------------
-  // 3. Chart Data Updater (Uses local state `metrics` and `analytics`)
-  // ----------------------------------------------------------------------
+  // Chart Data Updater - uses metrics from props
   useEffect(() => {
-    // Check if the webcam is active AND we have metrics to process
-    if (!isWebcamActive) {
+    if (!sessionId) {
       if (chartUpdateIntervalRef.current) clearInterval(chartUpdateIntervalRef.current);
       return;
     }
@@ -149,19 +79,19 @@ const MetricsPanel = ({
       setChartData(prev => ({
         engagement: [
           ...prev.engagement.slice(-maxDataPoints + 1),
-          { time: timestamp, value: analytics.engagementScore || 0 }
+          { time: timestamp, value: engagementScore || 0 }
         ],
         attention: [
           ...prev.attention.slice(-maxDataPoints + 1),
-          { time: timestamp, value: metrics.lookingAtScreen ? 100 : 0 }
+          { time: timestamp, value: lookingAtScreen ? 100 : 0 }
         ],
         posture: [
           ...prev.posture.slice(-maxDataPoints + 1),
-          { time: timestamp, value: metrics.postureScore || 0 }
+          { time: timestamp, value: postureScore || 0 }
         ],
         blinkRate: [
           ...prev.blinkRate.slice(-maxDataPoints + 1),
-          { time: timestamp, value: analytics.blinkRate || 0 }
+          { time: timestamp, value: blinkRate || 0 }
         ]
       }));
     };
@@ -174,11 +104,7 @@ const MetricsPanel = ({
         clearInterval(chartUpdateIntervalRef.current);
       }
     };
-  }, [isWebcamActive, metrics, analytics]);
-  
-  // ----------------------------------------------------------------------
-  // 4. Utility Functions (Unchanged)
-  // ----------------------------------------------------------------------
+  }, [sessionId, engagementScore, lookingAtScreen, postureScore, blinkRate]);
 
   /**
    * Get status color based on score
@@ -328,9 +254,10 @@ const MetricsPanel = ({
     );
   }
 
-  // ----------------------------------------------------------------------
-  // 5. Render Logic (Updated to use local state `metrics` and `analytics`)
-  // ----------------------------------------------------------------------
+  // ✅ Check if we have any metrics data
+  const hasMetrics = faceDetected !== undefined;
+  const isActive = faceDetected || lookingAtScreen || postureScore > 0;
+
   return (
     <div className={`metrics-panel ${className}`}>
       {/* Header */}
@@ -340,238 +267,111 @@ const MetricsPanel = ({
           Real-time Metrics
         </h3>
         <div className="header-status">
-          {isWebcamActive ? (
+          {isActive ? (
             <span className="status-badge processing">
               <span className="pulse-dot"></span>
               Live
             </span>
           ) : (
-            <span className="status-badge inactive">Paused</span>
+            <span className="status-badge idle">Idle</span>
           )}
         </div>
       </div>
 
-      {/* Main Engagement Score */}
-      <div className="engagement-section">
-        <div className="engagement-main">
-          <ProgressRing 
-            value={analytics.engagementScore || 0}
-            max={100}
-            size={140}
-            strokeWidth={10}
-            color={
-              analytics.engagementScore >= 80 ? '#10b981' :
-              analytics.engagementScore >= 60 ? '#f59e0b' :
-              '#ef4444'
-            }
-          />
-          <div className="engagement-info">
-            <h4>Engagement Score</h4>
-            <p className={`score-status ${getStatusColor(analytics.engagementScore || 0)}`}>
-              {analytics.engagementScore >= 80 ? 'Excellent' :
-               analytics.engagementScore >= 60 ? 'Good' :
-               analytics.engagementScore >= 40 ? 'Fair' : 'Needs Improvement'}
-            </p>
-          </div>
-        </div>
-      </div>
-
-      {/* Quick Stats Grid */}
-      <div className="quick-stats">
-        <div className="stat-item">
-          <User className="stat-icon" />
-          <div className="stat-content">
-            <span className="stat-label">Presence</span>
-            <span className={`stat-value ${metrics.faceDetected ? 'active' : 'inactive'}`}>
-              {metrics.faceDetected ? 'Detected' : 'Not Detected'}
-            </span>
-          </div>
-          {getStatusIcon(metrics.faceDetected ? 100 : 0)}
-        </div>
-
-        <div className="stat-item">
-          <Eye className="stat-icon" />
-          <div className="stat-content">
-            <span className="stat-label">Attention</span>
-            <span className={`stat-value ${metrics.lookingAtScreen ? 'active' : 'inactive'}`}>
-              {metrics.lookingAtScreen ? 'Focused' : 'Looking Away'}
-            </span>
-          </div>
-          {getStatusIcon(metrics.lookingAtScreen ? 100 : 0)}
-        </div>
-
-        <div className="stat-item">
-          <Smartphone className="stat-icon" />
-          <div className="stat-content">
-            <span className="stat-label">Distractions</span>
-            <span className={`stat-value ${metrics.hasPhone ? 'danger' : 'success'}`}>
-              {metrics.hasPhone ? 'Phone Detected' : 'None'}
-            </span>
-          </div>
-          {metrics.hasPhone ? 
-            <AlertCircle className="status-icon danger" /> :
-            <CheckCircle className="status-icon success" />
-          }
-        </div>
-
-        <div className="stat-item">
-          <Clock className="stat-icon" />
-          <div className="stat-content">
-            <span className="stat-label">Session Time</span>
-            <span className="stat-value">
-              {formatDuration(duration)}
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* Metric Cards */}
+      {/* Main Metrics Display */}
       <div className="metrics-grid">
+        {/* Session Duration */}
+        <MetricCard
+          icon={Clock}
+          label="Session Duration"
+          value={formatDuration(duration)}
+          status="neutral"
+        />
+
+        {/* Engagement Score */}
         <MetricCard
           icon={Brain}
-          label="Attention Rate"
-          value={Math.round(analytics.attentionRate || 0)}
+          label="Engagement"
+          value={Math.round(engagementScore * 100)}
           unit="%"
-          status={getStatusColor(analytics.attentionRate || 0)}
-          chart={<MiniChart data={chartData.attention} color="#3b82f6" />}
+          status={getStatusColor(engagementScore * 100)}
+          trend={engagementScore > 0.8 ? 'improving' : engagementScore < 0.6 ? 'declining' : 'stable'}
+          chart={<MiniChart data={chartData.engagement} color="#3b82f6" />}
         />
 
-        <MetricCard
-          icon={Target}
-          label="Posture Score"
-          value={Math.round(metrics.postureScore || 0)}
-          unit="/100"
-          status={getStatusColor(metrics.postureScore || 0)}
-          chart={<MiniChart data={chartData.posture} color="#10b981" />}
-        />
-
+        {/* Attention Rate */}
         <MetricCard
           icon={Eye}
-          label="Blink Rate"
-          value={Math.round(analytics.blinkRate || 0)}
-          unit=" bpm"
-          status={
-            analytics.blinkRate >= 15 && analytics.blinkRate <= 25 ? 'success' : 'warning'
-          }
-          chart={<MiniChart data={chartData.blinkRate} color="#f59e0b" />}
+          label="Attention"
+          value={lookingAtScreen ? 'Focused' : 'Not Focused'}
+          status={lookingAtScreen ? 'success' : 'danger'}
+          chart={<MiniChart data={chartData.attention} color="#10b981" />}
         />
 
+        {/* Posture Score */}
         <MetricCard
-          icon={AlertCircle}
-          label="Distractions"
-          value={analytics.distractionCount || 0}
-          status={analytics.distractionCount > 5 ? 'danger' : 'success'}
+          icon={User}
+          label="Posture"
+          value={Math.round(postureScore * 100)}
+          unit="%"
+          status={getStatusColor(postureScore * 100)}
+          trend={postureScore > 0.8 ? 'improving' : postureScore < 0.6 ? 'declining' : 'stable'}
+          chart={<MiniChart data={chartData.posture} color="#f59e0b" />}
+        />
+
+        {/* Blink Rate */}
+        <MetricCard
+          icon={Heart}
+          label="Blink Rate"
+          value={blinkRate}
+          unit="blinks/min"
+          status={blinkRate > 20 || blinkRate < 10 ? 'danger' : 'success'}
+          chart={<MiniChart data={chartData.blinkRate} color="#ef4444" />}
+        />
+
+        {/* Phone Detection */}
+        <MetricCard
+          icon={Smartphone}
+          label="Phone Usage"
+          value={hasPhone ? 'Detected' : 'Not Detected'}
+          status={hasPhone ? 'danger' : 'success'}
+        />
+
+        {/* Face Detection */}
+        <MetricCard
+          icon={Target}
+          label="Face Detection"
+          value={faceDetected ? 'Detected' : 'Not Detected'}
+          status={faceDetected ? 'success' : 'danger'}
         />
       </div>
 
-      {/* Health Metrics */}
-      <div className="health-section">
-        <h4 className="section-title">
-          <Heart className="section-icon" />
-          Health Metrics
-        </h4>
-        
-        <div className="health-metrics">
-          {/* Posture Details */}
-          <div className="health-item">
-            <div className="health-label">
-              <span>Neck Angle</span>
-              <span className={`health-value ${
-                metrics.neckAngle < 15 ? 'good' : 
-                metrics.neckAngle < 30 ? 'warning' : 'bad'
-              }`}>
-                {metrics.neckAngle?.toFixed(1)}°
-              </span>
-            </div>
-            <div className="health-bar">
-              <div 
-                className={`health-bar-fill ${
-                  metrics.neckAngle < 15 ? 'good' : 
-                  metrics.neckAngle < 30 ? 'warning' : 'bad'
-                }`}
-                style={{ width: `${Math.min((metrics.neckAngle || 0) / 90 * 100, 100)}%` }}
-              />
-            </div>
-          </div>
-
-          <div className="health-item">
-            <div className="health-label">
-              <span>Back Posture</span>
-              <span className={`health-value ${
-                metrics.backAngle < 10 ? 'good' : 
-                metrics.backAngle < 20 ? 'warning' : 'bad'
-              }`}>
-                {metrics.backAngle?.toFixed(1)}°
-              </span>
-            </div>
-            <div className="health-bar">
-              <div 
-                className={`health-bar-fill ${
-                  metrics.backAngle < 10 ? 'good' : 
-                  metrics.backAngle < 20 ? 'warning' : 'bad'
-                }`}
-                style={{ width: `${Math.min((metrics.backAngle || 0) / 90 * 100, 100)}%` }}
-              />
-            </div>
-          </div>
-
-          <div className="health-item">
-            <div className="health-label">
-              <span>Eye Strain Risk</span>
-              <span className={`health-value ${
-                (analytics.blinkRate || 0) >= 15 && (analytics.blinkRate || 0) <= 25 ? 'good' : 'warning'
-              }`}>
-                {(analytics.blinkRate || 0) >= 15 && (analytics.blinkRate || 0) <= 25 ? 'Low' : 'Moderate'}
-              </span>
-            </div>
-            <div className="health-bar">
-              <div 
-                className={`health-bar-fill ${
-                  (analytics.blinkRate || 0) >= 15 && (analytics.blinkRate || 0) <= 25 ? 'good' : 'warning'
-                }`}
-                style={{ 
-                  width: `${
-                    (analytics.blinkRate || 0) >= 15 && (analytics.blinkRate || 0) <= 25 ? '20%' : '60%'
-                  }` 
-                }}
-              />
-            </div>
-          </div>
-        </div>
+      {/* Progress Ring for Overall Engagement */}
+      <div className="metrics-progress">
+        <h4>Overall Engagement</h4>
+        <ProgressRing
+          value={engagementScore * 100}
+          color={getStatusColor(engagementScore * 100) === 'success' ? '#10b981' : getStatusColor(engagementScore * 100) === 'warning' ? '#f59e0b' : '#ef4444'}
+        />
       </div>
 
-      {/* Alerts/Recommendations */}
-      {(metrics.postureScore < 60 || metrics.hasPhone || !metrics.lookingAtScreen) && (
-        <div className="alerts-section">
-          <h4 className="section-title">
-            <AlertCircle className="section-icon alert" />
-            Recommendations
-          </h4>
-          <div className="alert-list">
-            {metrics.postureScore < 60 && (
-              <div className="alert-item warning">
-                <AlertCircle className="alert-icon" />
-                <span>Adjust your posture - sit up straighter</span>
-              </div>
-            )}
-            {metrics.hasPhone && (
-              <div className="alert-item danger">
-                <Smartphone className="alert-icon" />
-                <span>Phone detected - minimize distractions</span>
-              </div>
-            )}
-            {!metrics.lookingAtScreen && metrics.faceDetected && (
-              <div className="alert-item warning">
-                <Eye className="alert-icon" />
-                <span>Focus on the screen to improve attention</span>
-              </div>
-            )}
-            {(analytics.blinkRate || 0) < 15 && (
-              <div className="alert-item warning">
-                <Eye className="alert-icon" />
-                <span>Blink more frequently to prevent eye strain</span>
-              </div>
-            )}
+      {/* Additional Metrics (Optional) */}
+      {hasMetrics && (
+        <div className="metrics-details">
+          <h4>Additional Details</h4>
+          <div className="details-grid">
+            <div className="detail-item">
+              <span>Neck Angle:</span>
+              <span>{neckAngle.toFixed(1)}°</span>
+            </div>
+            <div className="detail-item">
+              <span>Back Angle:</span>
+              <span>{backAngle.toFixed(1)}°</span>
+            </div>
+            <div className="detail-item">
+              <span>Face Count:</span>
+              <span>{faceCount}</span>
+            </div>
           </div>
         </div>
       )}

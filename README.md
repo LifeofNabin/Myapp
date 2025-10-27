@@ -5,211 +5,7 @@ A comprehensive study monitoring platform with real-time engagement tracking, AI
 ## Table of Contents
 1. [Prerequisites](#prerequisites)
 2. [Backend Setup](#backend-setup)
-3. [Frontend Setup](#frontend-setup)
-4. [Environment Configuration](#environment-configuration)
-5. [Running the Application](#running-the-application)
-6. [File Structure](#file-structure)
-7. [Testing the Features](#testing-the-features)
-8. [Troubleshooting](#troubleshooting)
-
----
-
-## Prerequisites
-
-Before starting, ensure you have:
-
-- **Node.js** (v16 or higher) - [Download](https://nodejs.org/)
-- **MongoDB** (local or Atlas) - [Download](https://www.mongodb.com/try/download/community) or [Atlas](https://www.mongodb.com/cloud/atlas)
-- **Git** - [Download](https://git-scm.com/)
-- **Code Editor** (VS Code recommended)
-
-### Required API Keys
-
-1. **Google OAuth** (optional):
-   - Go to [Google Cloud Console](https://console.cloud.google.com/)
-   - Create a project → APIs & Services → Credentials
-   - Create OAuth 2.0 Client ID (Web application)
-   - Authorized redirect URI: `http://localhost:5000/api/auth/google/callback`
-
-2. **GitHub OAuth** (optional):
-   - Go to GitHub Settings → Developer settings → OAuth Apps
-   - Create New OAuth App
-   - Authorization callback URL: `http://localhost:5000/api/auth/github/callback`
-
-3. **Grok API**:
-   - Visit [x.ai](https://x.ai/) to get API access
-   - Alternative: Use OpenAI API (modify `grokService.js`)
-
-4. **Gmail App Password** (for emails):
-   - Go to Google Account → Security → 2-Step Verification
-   - App passwords → Generate new app password
-
----
-
-## Backend Setup
-
-### Step 1: Navigate to Backend Directory
-
-```bash
-cd studypulse/backend
-```
-
-### Step 2: Install Dependencies
-
-```bash
-npm install
-```
-
-This installs:
-- express, mongoose, bcrypt, jsonwebtoken
-- passport, passport-google-oauth20, passport-github2
-- socket.io, nodemailer, cors, dotenv
-- express-fileupload, axios, uuid, express-validator
-
-### Step 3: Create .env File
-
-Create `backend/.env` with your credentials:
-
-```bash
-# Server
-PORT=5000
-NODE_ENV=development
-
-# MongoDB (choose one)
-# Local MongoDB:
-MONGODB_URI=mongodb://localhost:27017/studypulse
-
-# OR MongoDB Atlas:
-# MONGODB_URI=mongodb+srv://username:password@cluster.mongodb.net/studypulse
-
-# JWT Secrets (generate random strings)
-JWT_ACCESS_SECRET=your_32_character_random_string_here
-JWT_REFRESH_SECRET=another_32_character_random_string_here
-JWT_ACCESS_EXPIRY=30m
-JWT_REFRESH_EXPIRY=7d
-
-# Google OAuth (optional)
-GOOGLE_CLIENT_ID=your_google_client_id
-GOOGLE_CLIENT_SECRET=your_google_client_secret
-GOOGLE_CALLBACK_URL=http://localhost:5000/api/auth/google/callback
-
-# GitHub OAuth (optional)
-GITHUB_CLIENT_ID=your_github_client_id
-GITHUB_CLIENT_SECRET=your_github_client_secret
-GITHUB_CALLBACK_URL=http://localhost:5000/api/auth/github/callback
-
-# Frontend URL
-FRONTEND_URL=http://localhost:3000
-
-# Email (Gmail)
-EMAIL_HOST=smtp.gmail.com
-EMAIL_PORT=587
-EMAIL_USER=your_email@gmail.com
-EMAIL_PASSWORD=your_16_digit_app_password
-
-# Grok API
-GROK_API_KEY=your_grok_api_key
-GROK_API_URL=https://api.x.ai/v1/chat/completions
-
-# File Upload
-MAX_FILE_SIZE=10485760
-UPLOAD_DIR=./uploads/pdfs
-```
-
-### Step 4: Create Upload Directory
-
-```bash
-mkdir -p uploads/pdfs/personal
-```
-
-### Step 5: Start Backend Server
-
-```bash
-# Development mode (with nodemon)
-npm run dev
-
-# OR Production mode
-npm start
-```
-
-You should see:
-```
-MongoDB Connected: localhost
-Server running on port 5000
-Environment: development
-```
-
----
-
-## Frontend Setup
-
-### Step 1: Navigate to Frontend Directory
-
-Open a **new terminal** and:
-
-```bash
-cd studypulse/frontend
-```
-
-### Step 2: Install Dependencies
-
-```bash
-npm install
-```
-
-This installs:
-- react, react-dom, react-router-dom
-- react-pdf, axios, socket.io-client
-- @mediapipe/holistic, @tensorflow/tfjs, @tensorflow-models/coco-ssd
-- chart.js, react-chartjs-2, jspdf, papaparse
-- tailwindcss (for styling)
-
-### Step 3: Create .env File
-
-Create `frontend/.env`:
-
-```bash
-REACT_APP_API_URL=http://localhost:5000
-REACT_APP_SOCKET_URL=http://localhost:5000
-```
-
-### Step 4: Initialize Tailwind CSS
-
-Already configured in provided files, but verify:
-
-```bash
-# Should already exist:
-# tailwind.config.js
-# src/index.css (with @tailwind directives)
-```
-
-### Step 5: Start Frontend Server
-
-```bash
-npm start
-```
-
-Browser should open automatically at `http://localhost:3000`
-
----
-
-## Environment Configuration
-
-### MongoDB Setup
-
-**Option 1: Local MongoDB**
-```bash
-# Install MongoDB Community Edition
-# Start MongoDB service
-mongod --dbpath=/path/to/data/directory
-
-# Use in .env:
-MONGODB_URI=mongodb://localhost:27017/studypulse
-```
-
-**Option 2: MongoDB Atlas (Cloud)**
-1. Create free account at [MongoDB Atlas](https://www.mongodb.com/cloud/atlas)
-2. Create cluster → Get connection string
+3.ate cluster → Get connection string
 3. Whitelist your IP (0.0.0.0/0 for development)
 4. Create database user
 5. Use in .env:
@@ -512,7 +308,211 @@ For Self-Study:
 **Noise Detection**
 ```
 - Quiet environment: "Low noise"
-- Loud environment: "High noise"
+- Loud environment: "High noise" [Frontend Setup](#frontend-setup)
+4. [Environment Configuration](#environment-configuration)
+5. [Running the Application](#running-the-application)
+6. [File Structure](#file-structure)
+7. [Testing the Features](#testing-the-features)
+8. [Troubleshooting](#troubleshooting)
+
+---
+
+## Prerequisites
+
+Before starting, ensure you have:
+
+- **Node.js** (v16 or higher) - [Download](https://nodejs.org/)
+- **MongoDB** (local or Atlas) - [Download](https://www.mongodb.com/try/download/community) or [Atlas](https://www.mongodb.com/cloud/atlas)
+- **Git** - [Download](https://git-scm.com/)
+- **Code Editor** (VS Code recommended)
+
+### Required API Keys
+
+1. **Google OAuth** (optional):
+   - Go to [Google Cloud Console](https://console.cloud.google.com/)
+   - Create a project → APIs & Services → Credentials
+   - Create OAuth 2.0 Client ID (Web application)
+   - Authorized redirect URI: `http://localhost:5000/api/auth/google/callback`
+
+2. **GitHub OAuth** (optional):
+   - Go to GitHub Settings → Developer settings → OAuth Apps
+   - Create New OAuth App
+   - Authorization callback URL: `http://localhost:5000/api/auth/github/callback`
+
+3. **Grok API**:
+   - Visit [x.ai](https://x.ai/) to get API access
+   - Alternative: Use OpenAI API (modify `grokService.js`)
+
+4. **Gmail App Password** (for emails):
+   - Go to Google Account → Security → 2-Step Verification
+   - App passwords → Generate new app password
+
+---
+
+## Backend Setup
+
+### Step 1: Navigate to Backend Directory
+
+```bash
+cd studypulse/backend
+```
+
+### Step 2: Install Dependencies
+
+```bash
+npm install
+```
+
+This installs:
+- express, mongoose, bcrypt, jsonwebtoken
+- passport, passport-google-oauth20, passport-github2
+- socket.io, nodemailer, cors, dotenv
+- express-fileupload, axios, uuid, express-validator
+
+### Step 3: Create .env File
+
+Create `backend/.env` with your credentials:
+
+```bash
+# Server
+PORT=5000
+NODE_ENV=development
+
+# MongoDB (choose one)
+# Local MongoDB:
+MONGODB_URI=mongodb://localhost:27017/studypulse
+
+# OR MongoDB Atlas:
+# MONGODB_URI=mongodb+srv://username:password@cluster.mongodb.net/studypulse
+
+# JWT Secrets (generate random strings)
+JWT_ACCESS_SECRET=your_32_character_random_string_here
+JWT_REFRESH_SECRET=another_32_character_random_string_here
+JWT_ACCESS_EXPIRY=30m
+JWT_REFRESH_EXPIRY=7d
+
+# Google OAuth (optional)
+GOOGLE_CLIENT_ID=your_google_client_id
+GOOGLE_CLIENT_SECRET=your_google_client_secret
+GOOGLE_CALLBACK_URL=http://localhost:5000/api/auth/google/callback
+
+# GitHub OAuth (optional)
+GITHUB_CLIENT_ID=your_github_client_id
+GITHUB_CLIENT_SECRET=your_github_client_secret
+GITHUB_CALLBACK_URL=http://localhost:5000/api/auth/github/callback
+
+# Frontend URL
+FRONTEND_URL=http://localhost:3000
+
+# Email (Gmail)
+EMAIL_HOST=smtp.gmail.com
+EMAIL_PORT=587
+EMAIL_USER=your_email@gmail.com
+EMAIL_PASSWORD=your_16_digit_app_password
+
+# Grok API
+GROK_API_KEY=your_grok_api_key
+GROK_API_URL=https://api.x.ai/v1/chat/completions
+
+# File Upload
+MAX_FILE_SIZE=10485760
+UPLOAD_DIR=./uploads/pdfs
+```
+
+### Step 4: Create Upload Directory
+
+```bash
+mkdir -p uploads/pdfs/personal
+```
+
+### Step 5: Start Backend Server
+
+```bash
+# Development mode (with nodemon)
+npm run dev
+
+# OR Production mode
+npm start
+```
+
+You should see:
+```
+MongoDB Connected: localhost
+Server running on port 5000
+Environment: development
+```
+
+---
+
+## Frontend Setup
+
+### Step 1: Navigate to Frontend Directory
+
+Open a **new terminal** and:
+
+```bash
+cd studypulse/frontend
+```
+
+### Step 2: Install Dependencies
+
+```bash
+npm install
+```
+
+This installs:
+- react, react-dom, react-router-dom
+- react-pdf, axios, socket.io-client
+- @mediapipe/holistic, @tensorflow/tfjs, @tensorflow-models/coco-ssd
+- chart.js, react-chartjs-2, jspdf, papaparse
+- tailwindcss (for styling)
+
+### Step 3: Create .env File
+
+Create `frontend/.env`:
+
+```bash
+REACT_APP_API_URL=http://localhost:5000
+REACT_APP_SOCKET_URL=http://localhost:5000
+```
+
+### Step 4: Initialize Tailwind CSS
+
+Already configured in provided files, but verify:
+
+```bash
+# Should already exist:
+# tailwind.config.js
+# src/index.css (with @tailwind directives)
+```
+
+### Step 5: Start Frontend Server
+
+```bash
+npm start
+```
+
+Browser should open automatically at `http://localhost:3000`
+
+---
+
+## Environment Configuration
+
+### MongoDB Setup
+
+**Option 1: Local MongoDB**
+```bash
+# Install MongoDB Community Edition
+# Start MongoDB service
+mongod --dbpath=/path/to/data/directory
+
+# Use in .env:
+MONGODB_URI=mongodb://localhost:27017/studypulse
+```
+
+**Option 2: MongoDB Atlas (Cloud)**
+1. Create free account at [MongoDB Atlas](https://www.mongodb.com/cloud/atlas)
+2. Cre
 ```
 
 ---

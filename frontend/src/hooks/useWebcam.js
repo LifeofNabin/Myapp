@@ -3,9 +3,11 @@
  * 
  * Custom React hook for webcam access, stream management, and permission handling
  * Provides easy-to-use interface for video capture with error handling
+ * 
+ * FIXED: Resolved infinite re-render loops
  */
 
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 
 /**
  * Webcam Configuration
@@ -31,16 +33,19 @@ const useWebcam = (config = {}) => {
   const [isActive, setIsActive] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState(null);
-  const [permissionState, setPermissionState] = useState('prompt'); // 'granted', 'denied', 'prompt'
+  const [permissionState, setPermissionState] = useState('prompt');
   const [devices, setDevices] = useState([]);
   const [selectedDeviceId, setSelectedDeviceId] = useState(null);
   
   const videoRef = useRef(null);
   const streamRef = useRef(null);
   const retryTimeoutRef = useRef(null);
+  const hasAutoStartedRef = useRef(false); // Prevent multiple auto-starts
 
-  // Merge default config with user config
-  const mediaConfig = { ...DEFAULT_CONFIG, ...config };
+  // ✅ FIX 1: Memoize config to prevent recreating object every render
+  const mediaConfig = useMemo(() => {
+    return { ...DEFAULT_CONFIG, ...config };
+  }, [JSON.stringify(config)]); // Deep comparison of config
 
   /**
    * Check camera permission status
@@ -54,7 +59,6 @@ const useWebcam = (config = {}) => {
       const result = await navigator.permissions.query({ name: 'camera' });
       setPermissionState(result.state);
       
-      // Listen for permission changes
       result.addEventListener('change', () => {
         setPermissionState(result.state);
       });
@@ -68,6 +72,7 @@ const useWebcam = (config = {}) => {
 
   /**
    * Get list of available video devices
+   * ✅ FIX 2: Removed selectedDeviceId from dependencies to prevent loop
    */
   const getVideoDevices = useCallback(async () => {
     try {
@@ -86,22 +91,21 @@ const useWebcam = (config = {}) => {
       console.error('Error enumerating devices:', err);
       return [];
     }
-  }, [selectedDeviceId]);
+  }, []); // ✅ Empty deps - selectedDeviceId only used for conditional check
 
   /**
    * Start webcam stream
+   * ✅ FIX 3: Stabilized dependencies
    */
   const startWebcam = useCallback(async () => {
     setIsLoading(true);
     setError(null);
 
     try {
-      // Check if webcam is supported
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
         throw new Error('Webcam not supported in this browser');
       }
 
-      // Build constraints
       const constraints = {
         ...mediaConfig,
         video: {
@@ -110,7 +114,6 @@ const useWebcam = (config = {}) => {
         }
       };
 
-      // Request webcam access
       const mediaStream = await navigator.mediaDevices.getUserMedia(constraints);
       
       streamRef.current = mediaStream;
@@ -118,11 +121,9 @@ const useWebcam = (config = {}) => {
       setIsActive(true);
       setPermissionState('granted');
 
-      // Attach stream to video element if ref exists
       if (videoRef.current) {
         videoRef.current.srcObject = mediaStream;
         
-        // Wait for video to be ready
         await new Promise((resolve) => {
           if (videoRef.current) {
             videoRef.current.onloadedmetadata = () => {
@@ -133,7 +134,6 @@ const useWebcam = (config = {}) => {
         });
       }
 
-      // Get device list after successful access
       await getVideoDevices();
 
       console.log('✅ Webcam started successfully');
@@ -188,11 +188,11 @@ const useWebcam = (config = {}) => {
   }, []);
 
   /**
-   * Restart webcam (useful for switching devices)
+   * Restart webcam
    */
   const restartWebcam = useCallback(async () => {
     stopWebcam();
-    await new Promise(resolve => setTimeout(resolve, 100)); // Small delay
+    await new Promise(resolve => setTimeout(resolve, 100));
     return startWebcam();
   }, [stopWebcam, startWebcam]);
 
@@ -226,7 +226,7 @@ const useWebcam = (config = {}) => {
       
       return {
         dataUrl: canvas.toDataURL('image/jpeg', 0.9),
-        blob: null, // Can be implemented if needed
+        blob: null,
         canvas,
         width: canvas.width,
         height: canvas.height
@@ -272,7 +272,7 @@ const useWebcam = (config = {}) => {
   }, []);
 
   /**
-   * Adjust video constraints (resolution, frame rate, etc.)
+   * Adjust video constraints
    */
   const updateConstraints = useCallback(async (constraints) => {
     if (!streamRef.current) {
@@ -302,7 +302,7 @@ const useWebcam = (config = {}) => {
   }, [updateConstraints]);
 
   /**
-   * Request lower quality (for performance)
+   * Request lower quality
    */
   const setLowQuality = useCallback(async () => {
     return updateConstraints({
@@ -313,13 +313,31 @@ const useWebcam = (config = {}) => {
   }, [updateConstraints]);
 
   /**
-   * Handle visibility change (pause when tab is hidden)
+   * Retry connection with exponential backoff
+   */
+  const retryConnection = useCallback((attempt = 1, maxAttempts = 3) => {
+    if (attempt > maxAttempts) {
+      setError({ message: 'Failed to connect after multiple attempts' });
+      return;
+    }
+
+    const delay = Math.min(1000 * Math.pow(2, attempt - 1), 5000);
+    console.log(`Retrying connection (attempt ${attempt}/${maxAttempts}) in ${delay}ms...`);
+
+    retryTimeoutRef.current = setTimeout(() => {
+      startWebcam().catch(() => {
+        retryConnection(attempt + 1, maxAttempts);
+      });
+    }, delay);
+  }, [startWebcam]);
+
+  /**
+   * Handle visibility change
    */
   useEffect(() => {
     const handleVisibilityChange = () => {
       if (document.hidden && isActive) {
         console.log('⏸️ Tab hidden, pausing webcam');
-        // Optionally pause the video
         if (videoRef.current) {
           videoRef.current.pause();
         }
@@ -332,10 +350,7 @@ const useWebcam = (config = {}) => {
     };
 
     document.addEventListener('visibilitychange', handleVisibilityChange);
-
-    return () => {
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-    };
+    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
   }, [isActive]);
 
   /**
@@ -351,15 +366,16 @@ const useWebcam = (config = {}) => {
   }, [stopWebcam]);
 
   /**
-   * Auto-start if configured
+   * ✅ FIX 4: Auto-start only once, prevent infinite loop
    */
   useEffect(() => {
-    if (config.autoStart) {
+    if (config.autoStart && !hasAutoStartedRef.current) {
+      hasAutoStartedRef.current = true;
       startWebcam().catch(err => {
         console.error('Auto-start failed:', err);
       });
     }
-  }, [config.autoStart, startWebcam]);
+  }, []); // ✅ Run only once on mount
 
   /**
    * Check permission on mount
@@ -384,30 +400,8 @@ const useWebcam = (config = {}) => {
     };
 
     videoTrack.addEventListener('ended', handleTrackEnded);
-
-    return () => {
-      videoTrack.removeEventListener('ended', handleTrackEnded);
-    };
+    return () => videoTrack.removeEventListener('ended', handleTrackEnded);
   }, [stream]);
-
-  /**
-   * Retry connection with exponential backoff
-   */
-  const retryConnection = useCallback((attempt = 1, maxAttempts = 3) => {
-    if (attempt > maxAttempts) {
-      setError({ message: 'Failed to connect after multiple attempts' });
-      return;
-    }
-
-    const delay = Math.min(1000 * Math.pow(2, attempt - 1), 5000);
-    console.log(`Retrying connection (attempt ${attempt}/${maxAttempts}) in ${delay}ms...`);
-
-    retryTimeoutRef.current = setTimeout(() => {
-      startWebcam().catch(() => {
-        retryConnection(attempt + 1, maxAttempts);
-      });
-    }, delay);
-  }, [startWebcam]);
 
   return {
     // State
@@ -419,7 +413,7 @@ const useWebcam = (config = {}) => {
     devices,
     selectedDeviceId,
     
-    // Video ref to attach to <video> element
+    // Video ref
     videoRef,
     
     // Control methods

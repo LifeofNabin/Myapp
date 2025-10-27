@@ -13,10 +13,13 @@ import { v4 as uuidv4 } from 'uuid';
 const interactionSchema = new mongoose.Schema({
   type: {
     type: String,
-    // ⭐️ UPDATED ENUM: Matches the types validated in interactions.js
+    // ======================================================================
+    // FIX: ADDED 'face_metric' TO THE LIST OF ALLOWED ENUM VALUES.
+    // This will resolve the "Session validation failed" error from Mongoose.
+    // ======================================================================
     enum: [
       'highlight', 'scroll', 'zoom', 'page_turn', 'webcam', 
-      'break_start', 'break_end'
+      'break_start', 'break_end', 'face_metric'
     ],
     required: true,
   },

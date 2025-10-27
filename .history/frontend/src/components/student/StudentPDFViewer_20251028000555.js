@@ -1,0 +1,716 @@
+// /Users/nabin/Desktop/Myapp/frontend/src/components/student/StudentPDFViewer.js
+// ✅ ENHANCED: Persistent highlights with delete functionality
+
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { Document, Page, pdfjs } from 'react-pdf';
+import axios from 'axios';
+import io from 'socket.io-client';
+import {
+  ZoomIn,
+  ZoomOut,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  Highlighter,
+  FileText,
+  Clock,
+  X,
+  Save,
+  Share2,
+  AlertCircle,
+  Trash2,
+  CheckCircle
+} from 'lucide-react';
+import 'react-pdf/dist/esm/Page/AnnotationLayer.css';
+import 'react-pdf/dist/esm/Page/TextLayer.css';
+
+import { sessionsAPI, interactionsAPI } from '../../services/api';
+
+pdfjs.GlobalWorkerOptions.workerSrc = `//cdnjs.cloudflare.com/ajax/libs/pdf.js/${pdfjs.version}/pdf.worker.min.js`;
+
+const StudentPDFViewer = ({ session, onEndSession }) => {
+  const [numPages, setNumPages] = useState(null);
+  const [pageNumber, setPageNumber] = useState(1);
+  const [scale, setScale] = useState(1.2);
+  const [pdfUrl, setPdfUrl] = useState('');
+  const [pdfError, setPdfError] = useState('');
+  const [highlights, setHighlights] = useState([]);
+  const [selectedText, setSelectedText] = useState('');
+  const [loadingHighlights, setLoadingHighlights] = useState(true);
+  const pageRefs = useRef({});
+  
+  const [sessionData, setSessionData] = useState({
+    startTime: new Date(),
+    highlights: [],
+    pageVisits: {},
+    totalTimeOnPage: {}
+  });
+  const [showSummary, setShowSummary] = useState(false);
+  const [aiInsights, setAiInsights] = useState('');
+  const [duration, setDuration] = useState(0);
+
+  const socketRef = useRef(null);
+  const pageStartTimeRef = useRef(new Date());
+  const timerRef = useRef(null);
+  const viewerRef = useRef(null);
+
+  // ✅ Load existing highlights from database
+  const loadHighlights = useCallback(async () => {
+    if (!session.sessionId) return;
+    
+    try {
+      setLoadingHighlights(true);
+      const response = await interactionsAPI.getInteractionsBySession(session.sessionId);
+      
+      // Filter highlight interactions
+      const highlightInteractions = response.data.filter(
+        interaction => interaction.type === 'highlight'
+      );
+      
+      // Transform to highlight format
+      const loadedHighlights = highlightInteractions.map(interaction => ({
+        id: interaction._id,
+        text: interaction.data.text,
+        page: interaction.data.page,
+        timestamp: interaction.timestamp,
+        color: '#FFEB3B'
+      }));
+      
+      setHighlights(loadedHighlights);
+      console.log(`✅ Loaded ${loadedHighlights.length} existing highlights`);
+    } catch (error) {
+      console.error('❌ Error loading highlights:', error);
+    } finally {
+      setLoadingHighlights(false);
+    }
+  }, [session.sessionId]);
+
+  // Helper to send interaction to the backend
+  const sendInteraction = useCallback(async (type, data) => {
+    if (!session.sessionId) return;
+    try {
+      const response = await interactionsAPI.saveInteraction(session.sessionId, type, {
+        ...data,
+        page: pageNumber,
+        scale
+      });
+      return response.data;
+    } catch (error) {
+      console.error(`❌ Error saving ${type} interaction:`, error);
+      return null;
+    }
+  }, [session.sessionId, pageNumber, scale]);
+
+  useEffect(() => {
+    if (session.type === 'room') {
+      socketRef.current = io(process.env.REACT_APP_SOCKET_URL || 'http://localhost:5001', {
+        auth: { token: localStorage.getItem('token') }
+      });
+
+      socketRef.current.emit('joinSession', {
+        sessionId: session.sessionId,
+        roomId: session.room?._id
+      });
+    }
+
+    loadPDF();
+    loadHighlights(); // ✅ Load highlights on mount
+
+    timerRef.current = setInterval(() => {
+      setDuration(prev => prev + 1);
+    }, 1000);
+
+    return () => {
+      if (socketRef.current) {
+        socketRef.current.disconnect();
+      }
+      if (timerRef.current) {
+        clearInterval(timerRef.current);
+      }
+      
+      if (session.sessionId && !showSummary) {
+        handleEndSession(false);
+      }
+    };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!numPages) return;
+    
+    const timeOnPage = Math.floor((new Date() - pageStartTimeRef.current) / 1000);
+
+    if (pageNumber !== 1) {
+      sendInteraction('page_change', {
+        prevPage: pageNumber,
+        duration: timeOnPage,
+      });
+    }
+    
+    setSessionData(prev => ({
+      ...prev,
+      pageVisits: {
+        ...prev.pageVisits,
+        [pageNumber]: (prev.pageVisits[pageNumber] || 0) + 1
+      },
+      totalTimeOnPage: {
+        ...prev.totalTimeOnPage,
+        [pageNumber]: (prev.totalTimeOnPage[pageNumber] || 0) + timeOnPage
+      }
+    }));
+
+    pageStartTimeRef.current = new Date();
+  }, [pageNumber, numPages, sendInteraction]);
+
+  useEffect(() => {
+    const handleScroll = () => {
+      if (!viewerRef.current) return;
+      
+      const { scrollTop, scrollHeight, clientHeight } = viewerRef.current;
+      const scrollPercent = Math.round((scrollTop / (scrollHeight - clientHeight)) * 100);
+
+      if (Date.now() - handleScroll.lastCall < 5000) return;
+      handleScroll.lastCall = Date.now();
+
+      sendInteraction('scroll', { scrollPercent });
+    };
+
+    handleScroll.lastCall = 0;
+
+    const viewerElement = viewerRef.current;
+    if (viewerElement) {
+      viewerElement.addEventListener('scroll', handleScroll);
+      return () => {
+        viewerElement.removeEventListener('scroll', handleScroll);
+      };
+    }
+  }, [sendInteraction]);
+
+  const loadPDF = () => {
+    console.log('📄 Loading PDF for session:', session);
+    
+    try {
+      if (session.type === 'room') {
+        if (!session.room || (!session.room.pdf_path && !session.room.has_pdf)) {
+          setPdfError('No study materials available. Please ask your teacher to upload materials.');
+          return;
+        }
+        const roomId = session.room._id;
+        const token = localStorage.getItem('token');
+        setPdfUrl({
+          url: `${process.env.REACT_APP_API_URL}/rooms/${roomId}/pdf`,
+          httpHeaders: { 'Authorization': `Bearer ${token}` }
+        });
+      } else if (session.type === 'self-study') {
+        if (!session.routine || !session.routine.pdf_path) {
+          setPdfError('No study materials available for this routine.');
+          return;
+        }
+        const token = localStorage.getItem('token');
+        setPdfUrl({
+          url: `${process.env.REACT_APP_API_URL}/uploads/pdfs/personal/${session.routine.pdf_path}`,
+          httpHeaders: { 'Authorization': `Bearer ${token}` }
+        });
+      } else {
+        setPdfError('Invalid session type');
+      }
+    } catch (error) {
+      console.error('❌ Error loading PDF:', error);
+      setPdfError('Failed to load study materials');
+    }
+  };
+
+  const onDocumentLoadSuccess = ({ numPages }) => {
+    setNumPages(numPages);
+    setPdfError('');
+    console.log('✅ PDF loaded successfully:', numPages, 'pages');
+  };
+
+  // ✅ ENHANCED: Save highlight to database immediately
+  const handleTextSelection = async () => {
+    const selection = window.getSelection();
+    const text = selection.toString().trim();
+    
+    if (text) {
+      setSelectedText(text);
+      
+      // Save to backend first
+      const savedInteraction = await sendInteraction('highlight', { text });
+      
+      if (savedInteraction) {
+        const newHighlight = {
+          id: savedInteraction._id, // ✅ Store database ID
+          text,
+          page: pageNumber,
+          timestamp: new Date(),
+          color: '#FFEB3B'
+        };
+        
+        setHighlights(prev => [...prev, newHighlight]);
+        setSessionData(prev => ({
+          ...prev,
+          highlights: [...prev.highlights, newHighlight]
+        }));
+
+        console.log('✅ Highlight saved:', newHighlight);
+      }
+
+      setTimeout(() => selection.removeAllRanges(), 100);
+    }
+  };
+
+  // ✅ NEW: Delete individual highlight
+  const deleteHighlight = async (highlightId) => {
+    try {
+      // Delete from backend
+      await interactionsAPI.deleteInteraction(highlightId);
+      
+      // Remove from state
+      setHighlights(prev => prev.filter(h => h.id !== highlightId));
+      setSessionData(prev => ({
+        ...prev,
+        highlights: prev.highlights.filter(h => h.id !== highlightId)
+      }));
+      
+      console.log('✅ Highlight deleted:', highlightId);
+    } catch (error) {
+      console.error('❌ Error deleting highlight:', error);
+      alert('Failed to delete highlight. Please try again.');
+    }
+  };
+
+  const changePage = (offset) => {
+    setPageNumber(prevPageNumber => {
+      const newPage = prevPageNumber + offset;
+      return Math.max(1, Math.min(newPage, numPages));
+    });
+  };
+
+  const changeZoom = (delta) => {
+    setScale(prevScale => Math.max(0.5, Math.min(prevScale + delta, 2.5)));
+    sendInteraction('zoom', { scale: Math.max(0.5, Math.min(scale + delta, 2.5)) });
+  };
+
+  const handleEndSession = async (shouldShowSummary = true) => {
+    const timeOnPage = Math.floor((new Date() - pageStartTimeRef.current) / 1000);
+    if (timeOnPage > 0) {
+      sendInteraction('page_change', {
+        prevPage: pageNumber,
+        duration: timeOnPage,
+      });
+    }
+
+    if (timerRef.current) clearInterval(timerRef.current);
+    if (socketRef.current) socketRef.current.disconnect();
+
+    try {
+      console.log(`Sending end session for ID: ${session.sessionId}`);
+      await sessionsAPI.endSession(session.sessionId);
+      console.log('✅ Backend session ended successfully.');
+
+      if (shouldShowSummary) {
+        try {
+          const insightsResponse = await axios.post(
+            `${process.env.REACT_APP_API_URL}/ai/generate-insights`,
+            { sessionId: session.sessionId },
+            { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } }
+          );
+          setAiInsights(insightsResponse.data.insights);
+        } catch (aiError) {
+          console.log('AI insights not available or failed:', aiError);
+          setAiInsights('');
+        }
+      }
+    } catch (error) {
+      console.error('❌ Error ending session or fetching insights:', error);
+    }
+
+    if (shouldShowSummary) {
+      setShowSummary(true);
+    } else {
+      onEndSession();
+    }
+  };
+
+  const downloadHighlights = () => {
+    const content = highlights.map((h, i) => 
+      `${i + 1}. [Page ${h.page}] ${h.text}`
+    ).join('\n\n');
+
+    const blob = new Blob([content], { type: 'text/plain' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `highlights-${Date.now()}.txt`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const shareReport = async () => {
+    try {
+      const token = localStorage.getItem('token');
+      await axios.post(
+        `${process.env.REACT_APP_API_URL}/interactions/share-report`,
+        {
+          sessionId: session.sessionId,
+          aiInsights,
+          teacherEmail: session.type === 'room' ? session.room.teacher_id?.email : null
+        },
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      alert('Report shared successfully!');
+    } catch (error) {
+      console.error('Failed to share report:', error.response?.data);
+      alert('Failed to share report: ' + (error.response?.data?.message || 'Server error.'));
+    }
+  };
+
+  const formatTime = (seconds) => {
+    const hrs = Math.floor(seconds / 3600);
+    const mins = Math.floor((seconds % 3600) / 60);
+    const secs = seconds % 60;
+    return `${hrs.toString().padStart(2, '0')}:${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+  };
+
+  // ✅ Calculate completion percentage
+  const getCompletionPercentage = () => {
+    if (!numPages) return 0;
+    const uniquePages = Object.keys(sessionData.pageVisits).length;
+    return Math.round((uniquePages / numPages) * 100);
+  };
+
+  if (pdfError) {
+    return (
+      <div className="h-screen bg-gray-900 flex items-center justify-center">
+        <div className="bg-white rounded-xl shadow-2xl p-8 max-w-md text-center">
+          <AlertCircle className="h-16 w-16 text-red-500 mx-auto mb-4" />
+          <h2 className="text-2xl font-bold text-gray-800 mb-4">No Study Materials</h2>
+          <p className="text-gray-600 mb-6">{pdfError}</p>
+          <button
+            onClick={onEndSession}
+            className="bg-blue-600 hover:bg-blue-700 text-white px-6 py-3 rounded-lg transition-colors"
+          >
+            Back to Dashboard
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (showSummary) {
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 p-8">
+        <div className="max-w-4xl mx-auto">
+          <div className="bg-white rounded-xl shadow-lg p-8">
+            <div className="flex items-center justify-between mb-8">
+              <h2 className="text-3xl font-bold text-gray-800">Session Summary</h2>
+              <button
+                onClick={onEndSession}
+                className="p-2 hover:bg-gray-100 rounded-full"
+              >
+                <X className="h-6 w-6 text-gray-600" />
+              </button>
+            </div>
+
+            {/* Stats Grid - ✅ Added completion percentage */}
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-6 mb-8">
+              <div className="bg-gradient-to-br from-blue-50 to-blue-100 rounded-xl p-6">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-sm text-blue-700">Duration</p>
+                    <p className="text-2xl font-bold text-blue-900">{formatTime(duration)}</p>
+                  </div>
+                  <Clock className="h-10 w-10 text-blue-600 opacity-80" />
+                </div>
+              </div>
+
+              <div className="bg-gradient-to-br from-green-50 to-green-100 rounded-xl p-6">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-sm text-green-700">Highlights</p>
+                    <p className="text-2xl font-bold text-green-900">{highlights.length}</p>
+                  </div>
+                  <Highlighter className="h-10 w-10 text-green-600 opacity-80" />
+                </div>
+              </div>
+
+              <div className="bg-gradient-to-br from-purple-50 to-purple-100 rounded-xl p-6">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-sm text-purple-700">Pages Viewed</p>
+                    <p className="text-2xl font-bold text-purple-900">{Object.keys(sessionData.pageVisits).length}</p>
+                  </div>
+                  <FileText className="h-10 w-10 text-purple-600 opacity-80" />
+                </div>
+              </div>
+
+              <div className="bg-gradient-to-br from-orange-50 to-orange-100 rounded-xl p-6">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-sm text-orange-700">Completion</p>
+                    <p className="text-2xl font-bold text-orange-900">{getCompletionPercentage()}%</p>
+                  </div>
+                  <CheckCircle className="h-10 w-10 text-orange-600 opacity-80" />
+                </div>
+              </div>
+            </div>
+
+            {/* AI Insights */}
+            {aiInsights && (
+              <div className="bg-gradient-to-br from-indigo-50 to-purple-50 rounded-xl p-6 mb-8">
+                <h3 className="text-xl font-semibold text-gray-800 mb-4 flex items-center">
+                  <span className="bg-gradient-to-r from-indigo-600 to-purple-600 text-white px-3 py-1 rounded-lg text-sm mr-3">
+                    AI
+                  </span>
+                  Study Insights
+                </h3>
+                <p className="text-gray-700 leading-relaxed whitespace-pre-line">{aiInsights}</p>
+              </div>
+            )}
+
+            {/* ✅ ENHANCED: Highlights with delete functionality */}
+            {highlights.length > 0 && (
+              <div className="bg-gray-50 rounded-xl p-6 mb-8">
+                <h3 className="text-xl font-semibold text-gray-800 mb-4">
+                  Your Highlights ({highlights.length})
+                </h3>
+                <div className="space-y-3 max-h-96 overflow-y-auto">
+                  {highlights.map((highlight, index) => (
+                    <div key={highlight.id || index} className="bg-white rounded-lg p-4 border-l-4 border-yellow-400">
+                      <div className="flex items-start justify-between">
+                        <div className="flex-1">
+                          <p className="text-gray-800">{highlight.text}</p>
+                          <p className="text-sm text-gray-500 mt-2">
+                            Page {highlight.page} • {new Date(highlight.timestamp).toLocaleTimeString()}
+                          </p>
+                        </div>
+                        <button
+                          onClick={() => deleteHighlight(highlight.id)}
+                          className="ml-4 p-2 text-red-500 hover:bg-red-50 rounded-lg transition-colors"
+                          title="Delete highlight"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Action Buttons */}
+            <div className="flex space-x-4">
+              {highlights.length > 0 && (
+                <button
+                  onClick={downloadHighlights}
+                  className="flex-1 bg-blue-600 hover:bg-blue-700 text-white py-3 rounded-lg flex items-center justify-center transition-colors"
+                >
+                  <Download className="h-5 w-5 mr-2" />
+                  Download Highlights
+                </button>
+              )}
+              {session.type === 'room' && (
+                <button
+                  onClick={shareReport}
+                  className="flex-1 bg-green-600 hover:bg-green-700 text-white py-3 rounded-lg flex items-center justify-center transition-colors"
+                >
+                  <Share2 className="h-5 w-5 mr-2" />
+                  Share with Teacher
+                </button>
+              )}
+              <button
+                onClick={onEndSession}
+                className="flex-1 bg-gray-600 hover:bg-gray-700 text-white py-3 rounded-lg transition-colors"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Main Viewer
+  return (
+    <div className="h-screen bg-gray-900 flex flex-col">
+      {/* Top Toolbar */}
+      <div className="bg-gray-800 text-white p-4 flex items-center justify-between shadow-lg">
+        <div className="flex items-center space-x-4">
+          <h3 className="text-lg font-semibold">
+            {session.type === 'room' ? session.room?.title : session.subject}
+          </h3>
+          <div className="flex items-center space-x-2 text-sm text-gray-300">
+            <Clock className="h-4 w-4" />
+            <span>{formatTime(duration)}</span>
+          </div>
+          {/* ✅ Show completion percentage */}
+          <div className="flex items-center space-x-2 text-sm text-gray-300">
+            <FileText className="h-4 w-4" />
+            <span>{getCompletionPercentage()}% complete</span>
+          </div>
+        </div>
+
+        <div className="flex items-center space-x-3">
+          <span className="text-sm text-gray-300">
+            {highlights.length} highlights
+          </span>
+          <button
+            onClick={() => handleEndSession(true)}
+            className="bg-red-600 hover:bg-red-700 text-white px-6 py-2 rounded-lg flex items-center transition-colors"
+          >
+            <Save className="h-4 w-4 mr-2" />
+            End Session
+          </button>
+        </div>
+      </div>
+
+      {/* PDF Viewer */}
+      <div 
+        className="flex-1 overflow-auto bg-gray-800 p-8" 
+        ref={viewerRef}
+      >
+        <div className="max-w-5xl mx-auto">
+          {pdfUrl ? (
+            <div 
+              className="bg-white shadow-2xl"
+              onMouseUp={handleTextSelection}
+            >
+              <Document
+                file={pdfUrl}
+                onLoadSuccess={onDocumentLoadSuccess}
+                onLoadError={(error) => {
+                  console.error('PDF load error:', error);
+                  setPdfError('Failed to load PDF. The file may be corrupted or unavailable.');
+                }}
+                loading={
+                  <div className="flex items-center justify-center h-screen">
+                    <div className="text-center">
+                      <div className="animate-spin rounded-full h-16 w-16 border-b-2 border-blue-600 mx-auto mb-4"></div>
+                      <p className="text-white">Loading PDF...</p>
+                    </div>
+                  </div>
+                }
+              >
+                <Page 
+                  pageNumber={pageNumber} 
+                  scale={scale}
+                  renderTextLayer={true}
+                  renderAnnotationLayer={true}
+                />
+              </Document>
+            </div>
+          ) : (
+            <div className="flex items-center justify-center h-screen">
+              <div className="text-center text-white">
+                <FileText className="h-16 w-16 mx-auto mb-4" />
+                <p>Loading study materials...</p>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Bottom Controls */}
+      <div className="bg-gray-800 text-white p-4 flex items-center justify-between shadow-lg">
+        <div className="flex items-center space-x-2">
+          <button
+            onClick={() => changeZoom(-0.1)}
+            disabled={scale <= 0.5}
+            className="p-2 bg-gray-700 hover:bg-gray-600 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+          >
+            <ZoomOut className="h-5 w-5" />
+          </button>
+          <span className="text-sm font-medium px-3">{Math.round(scale * 100)}%</span>
+          <button
+            onClick={() => changeZoom(0.1)}
+            disabled={scale >= 2.5}
+            className="p-2 bg-gray-700 hover:bg-gray-600 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+          >
+            <ZoomIn className="h-5 w-5" />
+          </button>
+        </div>
+
+        <div className="flex items-center space-x-4">
+          <button
+            onClick={() => changePage(-1)}
+            disabled={pageNumber <= 1}
+            className="p-2 bg-gray-700 hover:bg-gray-600 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+          >
+            <ChevronLeft className="h-5 w-5" />
+          </button>
+          
+          <div className="flex items-center space-x-2">
+            <input
+              type="number"
+              value={pageNumber}
+              onChange={(e) => {
+                const page = parseInt(e.target.value);
+                if (page >= 1 && page <= numPages) {
+                  setPageNumber(page);
+                }
+              }}
+              className="w-16 px-2 py-1 bg-gray-700 text-white text-center rounded border border-gray-600 focus:border-blue-500 focus:outline-none"
+              min={1}
+              max={numPages || 1}
+            />
+            <span className="text-gray-300">/ {numPages || '...'}</span>
+          </div>
+
+          <button
+            onClick={() => changePage(1)}
+            disabled={pageNumber >= numPages}
+            className="p-2 bg-gray-700 hover:bg-gray-600 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+          >
+            <ChevronRight className="h-5 w-5" />
+          </button>
+        </div>
+
+        <div className="flex items-center space-x-3">
+          <div className="flex items-center space-x-2 text-sm text-gray-300">
+            <Highlighter className="h-5 w-5 text-yellow-400" />
+            <span>Select text to highlight</span>
+          </div>
+          <button
+            onClick={downloadHighlights}
+            disabled={highlights.length === 0}
+            className="p-2 bg-gray-700 hover:bg-gray-600 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+            title="Download Highlights"
+          >
+            <Download className="h-5 w-5" />
+          </button>
+        </div>
+      </div>
+
+      {/* ✅ ENHANCED: Recent Highlights with delete buttons */}
+      {highlights.length > 0 && (
+        <div className="fixed right-4 bottom-24 bg-gray-800 text-white rounded-lg shadow-xl p-4 max-w-xs max-h-96 overflow-y-auto">
+          <h4 className="text-sm font-semibold mb-2 flex items-center sticky top-0 bg-gray-800 pb-2">
+            <Highlighter className="h-4 w-4 mr-2 text-yellow-400" />
+            All Highlights ({highlights.length})
+          </h4>
+          <div className="space-y-2">
+            {highlights.slice().reverse().map((highlight, index) => (
+              <div key={highlight.id || index} className="text-xs bg-gray-700 rounded p-2 group">
+                <div className="flex items-start justify-between">
+                  <div className="flex-1 mr-2">
+                    <p className="line-clamp-2">{highlight.text}</p>
+                    <p className="text-gray-400 mt-1">Page {highlight.page}</p>
+                  </div>
+                  <button
+                    onClick={() => deleteHighlight(highlight.id)}
+                    className="text-red-400 hover:text-red-300 opacity-0 group-hover:opacity-100 transition-opacity"
+                    title="Delete"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default StudentPDFViewer;

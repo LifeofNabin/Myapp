@@ -1,10 +1,7 @@
-/**
- * FILE PATH: frontend/src/components/student/WebcamMonitor.js
- * * Enhanced webcam monitoring component with MediaPipe integration
- * Displays video feed with real-time overlay of detected landmarks
- */
+// FILE PATH: frontend/src/components/student/WebcamMonitor.js
+// ✅ FIXED: Resolved infinite loop in metrics update
 
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
   Camera,
   CameraOff,
@@ -22,19 +19,16 @@ import {
   Loader
 } from 'lucide-react';
 import useMediaPipe from '../../hooks/useMediaPipe';
-import { interactionsAPI } from '../../services/api'; // ⭐️ NEW IMPORT
+import { interactionsAPI } from '../../services/api';
 import './WebcamMonitor.css';
 
-/**
- * WebcamMonitor Component
- * * ⭐️ UPDATED PROPS: Accepts sessionId
- */
 const WebcamMonitor = ({
-  sessionId, // ⭐️ NEW PROP: The ID of the active study session
+  sessionId,
   showOverlay = true,
   showControls = true,
-  autoStart = false,
-  className = ''
+  autoStart = true,
+  className = '',
+  onMetricsUpdate
 }) => {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [overlayEnabled, setOverlayEnabled] = useState(showOverlay);
@@ -51,11 +45,10 @@ const WebcamMonitor = ({
   const canvasRef = useRef(null);
   const animationFrameRef = useRef(null);
   
-  // ⭐️ Ref to track the last time a metric was sent to the server (throttle)
   const lastSendTimeRef = useRef(0);
-  const SEND_INTERVAL_MS = 3000; // Send metrics every 3 seconds
+  const SEND_INTERVAL_MS = 3000;
+  const hasAutoStartedRef = useRef(false);
 
-  // MediaPipe hook
   const {
     webcam,
     isProcessing,
@@ -77,66 +70,96 @@ const WebcamMonitor = ({
     enableFaceMesh: true,
     enablePoseEstimation: true,
     enableObjectDetection: true,
-    processingInterval: 100, // Processing loop runs every 100ms
+    processingInterval: 100,
     autoStart
   });
 
-  // ----------------------------------------------------------------------
-  // 1. Send Metrics to Backend (Core New Logic)
-  // ----------------------------------------------------------------------
+  // Auto-start webcam
   useEffect(() => {
-    // Only proceed if we have an active session and processing is running
+    if (autoStart && sessionId && !isProcessing && modelsLoaded && !hasAutoStartedRef.current) {
+      console.log('🎥 WebcamMonitor: Auto-starting webcam processing...');
+      hasAutoStartedRef.current = true;
+      startProcessing();
+    }
+  }, [autoStart, sessionId, isProcessing, modelsLoaded, startProcessing]);
+
+  // ✅ FIX: Send metrics to parent - only when specific values change
+  useEffect(() => {
+    if (!onMetricsUpdate || !metrics || !isProcessing) return;
+
+    const enrichedMetrics = {
+      faceDetected: metrics.faceDetected,
+      lookingAtScreen: metrics.lookingAtScreen,
+      postureScore: metrics.postureScore,
+      neckAngle: metrics.neckAngle,
+      backAngle: metrics.backAngle,
+      hasPhone: metrics.hasPhone,
+      engagementScore: metrics.engagementScore,
+      attentionRate: getAttentionRate(),
+      blinkRate: getBlinkRate(),
+      faceCount: metrics.faceCount || 0
+    };
+    
+    onMetricsUpdate(enrichedMetrics);
+  }, [
+    // ✅ Only depend on primitive values that actually change
+    metrics?.faceDetected,
+    metrics?.lookingAtScreen,
+    metrics?.postureScore,
+    metrics?.neckAngle,
+    metrics?.backAngle,
+    metrics?.hasPhone,
+    metrics?.engagementScore,
+    metrics?.faceCount,
+    isProcessing
+    // ✅ Removed: onMetricsUpdate, getAttentionRate, getBlinkRate
+  ]);
+
+  // Send Metrics to Backend
+  useEffect(() => {
     if (!sessionId || !isProcessing || !metrics) return;
 
     const now = Date.now();
     
-    // Throttle the sending to once every SEND_INTERVAL_MS
     if (now - lastSendTimeRef.current >= SEND_INTERVAL_MS) {
-      
       const metricData = {
-        // Map the comprehensive metrics object to the expected backend format
         engagementScore: metrics.engagementScore,
         postureScore: metrics.postureScore,
         faceDetected: metrics.faceDetected,
         lookingAtScreen: metrics.lookingAtScreen,
         hasPhone: metrics.hasPhone,
-        blinkRate: getBlinkRate(), // Calculated rate
-        attentionRate: getAttentionRate(), // Calculated rate
+        blinkRate: getBlinkRate(),
+        attentionRate: getAttentionRate(),
         neckAngle: metrics.neckAngle,
         backAngle: metrics.backAngle,
-        // Include object/distraction data if present
         objects: objectData?.objects?.map(obj => ({
           class: obj.class,
           confidence: obj.confidence
         })).filter(obj => obj.confidence > 0.6) || [],
       };
 
-      // Call the new API route: POST /api/interactions/:sessionId
       interactionsAPI.saveInteraction(sessionId, 'face_metric', metricData)
         .then(() => {
-          lastSendTimeRef.current = now; // Update send time only on success
+          lastSendTimeRef.current = now;
         })
         .catch(err => {
           console.error('Failed to send face metric to server:', err);
-          // Note: We don't stop processing on a single error, but log it.
         });
     }
+  }, [
+    sessionId,
+    isProcessing,
+    metrics?.engagementScore,
+    metrics?.postureScore,
+    metrics?.faceDetected,
+    metrics?.lookingAtScreen,
+    metrics?.hasPhone,
+    metrics?.neckAngle,
+    metrics?.backAngle,
+    objectData?.objects
+  ]);
 
-    // Since MediaPipe hook has a processing loop, we can rely on `metrics` change
-    // or set up a dedicated timer if the hook doesn't guarantee frequent updates.
-    // For now, let's rely on the `metrics` change from the hook's internal 100ms loop.
-    
-    // Cleanup is implicitly handled as the effect relies on `metrics` updates.
-  }, [sessionId, isProcessing, metrics, getBlinkRate, getAttentionRate, objectData]);
-
-
-  // ----------------------------------------------------------------------
-  // 2. Overlay Drawing Logic (Unchanged)
-  // ----------------------------------------------------------------------
-
-  /**
-   * Draw overlay on canvas
-   */
+  // Overlay Drawing Logic
   const drawOverlay = useCallback(() => {
     if (!overlayEnabled || !canvasRef.current || !webcam.videoRef.current) {
       return;
@@ -146,66 +169,37 @@ const WebcamMonitor = ({
     const video = webcam.videoRef.current;
     const ctx = canvas.getContext('2d');
 
-    // Match canvas size to video
     if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
       canvas.width = video.videoWidth;
       canvas.height = video.videoHeight;
     }
 
-    // Clear canvas
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-    // Draw face detection boxes
     if (overlayOptions.showFaceBox && faceData?.faces) {
       ctx.strokeStyle = '#00ff00';
       ctx.lineWidth = 3;
       ctx.font = '16px Arial';
       ctx.fillStyle = '#00ff00';
-
       faceData.faces.forEach((face, index) => {
         const box = face.boundingBox;
-        
-        // Draw bounding box
-        ctx.strokeRect(
-          box.originX * canvas.width,
-          box.originY * canvas.height,
-          box.width * canvas.width,
-          box.height * canvas.height
-        );
-
-        // Draw confidence
-        ctx.fillText(
-          `Face ${index + 1}: ${Math.round(face.confidence * 100)}%`,
-          box.originX * canvas.width,
-          box.originY * canvas.height - 5
-        );
+        ctx.strokeRect(box.originX * canvas.width, box.originY * canvas.height, box.width * canvas.width, box.height * canvas.height);
+        ctx.fillText(`Face ${index + 1}: ${Math.round(face.confidence * 100)}%`, box.originX * canvas.width, box.originY * canvas.height - 5);
       });
     }
 
-    // Draw facial landmarks
     if (overlayOptions.showFaceLandmarks && faceMeshData?.landmarks) {
       ctx.fillStyle = '#ff0000';
-      
       faceMeshData.landmarks.forEach(landmark => {
         ctx.beginPath();
-        ctx.arc(
-          landmark.x * canvas.width,
-          landmark.y * canvas.height,
-          2,
-          0,
-          2 * Math.PI
-        );
+        ctx.arc(landmark.x * canvas.width, landmark.y * canvas.height, 2, 0, 2 * Math.PI);
         ctx.fill();
       });
-
-      // Draw eye status
       if (faceMeshData.isBlink) {
         ctx.fillStyle = '#ffff00';
         ctx.font = 'bold 20px Arial';
         ctx.fillText('BLINK', 10, 30);
       }
-
-      // Draw gaze direction
       if (faceMeshData.isLookingAtScreen) {
         ctx.fillStyle = '#00ff00';
         ctx.font = 'bold 16px Arial';
@@ -217,39 +211,21 @@ const WebcamMonitor = ({
       }
     }
 
-    // Draw pose landmarks
     if (overlayOptions.showPoseLandmarks && poseData?.landmarks) {
       ctx.fillStyle = '#0000ff';
       ctx.strokeStyle = '#0000ff';
       ctx.lineWidth = 2;
-
-      // Draw landmarks
       poseData.landmarks.forEach(landmark => {
         if (landmark.visibility > 0.5) {
           ctx.beginPath();
-          ctx.arc(
-            landmark.x * canvas.width,
-            landmark.y * canvas.height,
-            4,
-            0,
-            2 * Math.PI
-          );
+          ctx.arc(landmark.x * canvas.width, landmark.y * canvas.height, 4, 0, 2 * Math.PI);
           ctx.fill();
         }
       });
-
-      // Draw connections (simplified - shoulders, neck, hips)
-      const connections = [
-        [11, 12], // shoulders
-        [11, 23], // left shoulder to hip
-        [12, 24], // right shoulder to hip
-        [23, 24]  // hips
-      ];
-
+      const connections = [[11, 12], [11, 23], [12, 24], [23, 24]];
       connections.forEach(([start, end]) => {
         const startPoint = poseData.landmarks[start];
         const endPoint = poseData.landmarks[end];
-        
         if (startPoint?.visibility > 0.5 && endPoint?.visibility > 0.5) {
           ctx.beginPath();
           ctx.moveTo(startPoint.x * canvas.width, startPoint.y * canvas.height);
@@ -257,8 +233,6 @@ const WebcamMonitor = ({
           ctx.stroke();
         }
       });
-
-      // Draw posture score
       if (poseData.posture) {
         const score = poseData.posture.score;
         ctx.fillStyle = score > 80 ? '#00ff00' : score > 60 ? '#ffaa00' : '#ff0000';
@@ -267,33 +241,19 @@ const WebcamMonitor = ({
       }
     }
 
-    // Draw detected objects
     if (overlayOptions.showObjects && objectData?.objects) {
       ctx.strokeStyle = '#ffff00';
       ctx.lineWidth = 3;
       ctx.font = '16px Arial';
-
       objectData.objects.forEach(obj => {
         const [x, y, width, height] = obj.bbox;
-        
-        // Draw bounding box
         ctx.strokeRect(x, y, width, height);
-        
-        // Draw label
         ctx.fillStyle = '#ffff00';
-        ctx.fillText(
-          `${obj.class} (${Math.round(obj.confidence * 100)}%)`,
-          x,
-          y - 5
-        );
-
-        // Highlight phone in red
+        ctx.fillText(`${obj.class} (${Math.round(obj.confidence * 100)}%)`, x, y - 5);
         if (obj.class === 'cell phone') {
           ctx.strokeStyle = '#ff0000';
           ctx.lineWidth = 5;
           ctx.strokeRect(x, y, width, height);
-          
-          // Warning text
           ctx.fillStyle = '#ff0000';
           ctx.font = 'bold 20px Arial';
           ctx.fillText('⚠ PHONE DETECTED', canvas.width / 2 - 100, 30);
@@ -301,20 +261,14 @@ const WebcamMonitor = ({
       });
     }
 
-    // Draw metrics overlay
     if (overlayOptions.showMetrics && metrics) {
       const padding = 10;
       const lineHeight = 22;
       let yPos = canvas.height - padding;
-
-      // Background
       ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
       ctx.fillRect(0, canvas.height - 140, 250, 140);
-
-      // Text
       ctx.fillStyle = '#ffffff';
       ctx.font = '14px Arial';
-
       const metricsText = [
         `Engagement: ${Math.round(metrics.engagementScore || 0)}%`,
         `Attention: ${getAttentionRate()}%`,
@@ -323,14 +277,12 @@ const WebcamMonitor = ({
         `Distractions: ${metrics.hasPhone ? 'YES ⚠' : 'None ✓'}`,
         `Face Count: ${metrics.faceCount || 0}`
       ];
-
       metricsText.reverse().forEach(text => {
         ctx.fillText(text, padding, yPos);
         yPos -= lineHeight;
       });
     }
 
-    // Continue animation loop
     animationFrameRef.current = requestAnimationFrame(drawOverlay);
   }, [
     overlayEnabled,
@@ -345,14 +297,10 @@ const WebcamMonitor = ({
     getAttentionRate
   ]);
 
-  /**
-   * Start overlay animation loop
-   */
   useEffect(() => {
     if (overlayEnabled && isProcessing) {
       drawOverlay();
     }
-
     return () => {
       if (animationFrameRef.current) {
         cancelAnimationFrame(animationFrameRef.current);
@@ -360,30 +308,8 @@ const WebcamMonitor = ({
     };
   }, [overlayEnabled, isProcessing, drawOverlay]);
 
-  // ----------------------------------------------------------------------
-  // 3. Remove Redundant Prop (onMetricsUpdate is no longer needed)
-  // ----------------------------------------------------------------------
-  // The original:
-  /*
-  useEffect(() => {
-    if (metrics && onMetricsUpdate) {
-      onMetricsUpdate(metrics);
-    }
-  }, [metrics, onMetricsUpdate]);
-  */
-  // is replaced by the new useEffect above that sends data to the server.
-
-
-  // ----------------------------------------------------------------------
-  // 4. Other Logic (Unchanged)
-  // ----------------------------------------------------------------------
-  
-  /**
-   * Toggle fullscreen
-   */
   const toggleFullscreen = useCallback(async () => {
     if (!containerRef.current) return;
-
     try {
       if (!document.fullscreenElement) {
         await containerRef.current.requestFullscreen();
@@ -397,36 +323,25 @@ const WebcamMonitor = ({
     }
   }, []);
 
-  /**
-   * Handle fullscreen change
-   */
   useEffect(() => {
     const handleFullscreenChange = () => {
       setIsFullscreen(!!document.fullscreenElement);
     };
-
     document.addEventListener('fullscreenchange', handleFullscreenChange);
     return () => {
       document.removeEventListener('fullscreenchange', handleFullscreenChange);
     };
   }, []);
 
-  /**
-   * Download snapshot
-   */
   const handleDownloadSnapshot = useCallback(() => {
     const snapshot = takeAnnotatedSnapshot();
     if (!snapshot) return;
-
     const link = document.createElement('a');
     link.href = snapshot.dataUrl;
     link.download = `snapshot_${Date.now()}.jpg`;
     link.click();
   }, [takeAnnotatedSnapshot]);
 
-  /**
-   * Toggle overlay option
-   */
   const toggleOverlayOption = (option) => {
     setOverlayOptions(prev => ({
       ...prev,
@@ -434,17 +349,12 @@ const WebcamMonitor = ({
     }));
   };
 
-  // ----------------------------------------------------------------------
-  // 5. Render Logic (Unchanged)
-  // ----------------------------------------------------------------------
   return (
     <div 
       ref={containerRef}
       className={`webcam-monitor ${isFullscreen ? 'fullscreen' : ''} ${className}`}
     >
-      {/* Video Container */}
       <div className="video-container">
-        {/* Video Element */}
         <video
           ref={webcam.videoRef}
           autoPlay
@@ -453,7 +363,6 @@ const WebcamMonitor = ({
           className="webcam-video"
         />
 
-        {/* Canvas Overlay */}
         {overlayEnabled && (
           <canvas
             ref={canvasRef}
@@ -461,7 +370,6 @@ const WebcamMonitor = ({
           />
         )}
 
-        {/* Loading State */}
         {!modelsLoaded && (
           <div className="loading-overlay">
             <Loader className="spinner" />
@@ -476,7 +384,6 @@ const WebcamMonitor = ({
           </div>
         )}
 
-        {/* Error State */}
         {error && (
           <div className="error-overlay">
             <AlertTriangle className="error-icon" />
@@ -490,9 +397,7 @@ const WebcamMonitor = ({
           </div>
         )}
 
-        {/* Status Indicators */}
         <div className="status-indicators">
-          {/* Face Detection */}
           {metrics?.faceDetected ? (
             <div className="indicator success">
               <User size={16} />
@@ -505,7 +410,6 @@ const WebcamMonitor = ({
             </div>
           )}
 
-          {/* Attention */}
           {metrics?.lookingAtScreen ? (
             <div className="indicator success">
               <Eye size={16} />
@@ -518,7 +422,6 @@ const WebcamMonitor = ({
             </div>
           )}
 
-          {/* Phone Detection */}
           {metrics?.hasPhone && (
             <div className="indicator danger">
               <AlertTriangle size={16} />
@@ -526,7 +429,6 @@ const WebcamMonitor = ({
             </div>
           )}
 
-          {/* Processing Status */}
           {isProcessing && (
             <div className="indicator processing">
               <div className="pulse-dot" />
@@ -535,10 +437,8 @@ const WebcamMonitor = ({
           )}
         </div>
 
-        {/* Controls */}
         {showControls && (
           <div className="webcam-controls">
-            {/* Start/Stop */}
             {!isProcessing ? (
               <button
                 className="control-btn primary"
@@ -557,7 +457,6 @@ const WebcamMonitor = ({
               </button>
             )}
 
-            {/* Toggle Overlay */}
             <button
               className={`control-btn ${overlayEnabled ? 'active' : ''}`}
               onClick={() => setOverlayEnabled(!overlayEnabled)}
@@ -566,7 +465,6 @@ const WebcamMonitor = ({
               {overlayEnabled ? <Video size={20} /> : <VideoOff size={20} />}
             </button>
 
-            {/* Download Snapshot */}
             <button
               className="control-btn"
               onClick={handleDownloadSnapshot}
@@ -576,7 +474,6 @@ const WebcamMonitor = ({
               <Download size={20} />
             </button>
 
-            {/* Settings */}
             <button
               className={`control-btn ${showSettings ? 'active' : ''}`}
               onClick={() => setShowSettings(!showSettings)}
@@ -585,7 +482,6 @@ const WebcamMonitor = ({
               <Settings size={20} />
             </button>
 
-            {/* Fullscreen */}
             <button
               className="control-btn"
               onClick={toggleFullscreen}
@@ -596,7 +492,6 @@ const WebcamMonitor = ({
           </div>
         )}
 
-        {/* Settings Panel */}
         {showSettings && (
           <div className="settings-panel">
             <h4>Overlay Options</h4>
@@ -643,7 +538,6 @@ const WebcamMonitor = ({
               </label>
             </div>
 
-            {/* Camera Selection */}
             {webcam.hasMultipleCameras && (
               <div className="camera-selection">
                 <h4>Camera</h4>
@@ -663,7 +557,6 @@ const WebcamMonitor = ({
         )}
       </div>
 
-      {/* Info Footer */}
       {isProcessing && (
         <div className="info-footer">
           <div className="info-item">
