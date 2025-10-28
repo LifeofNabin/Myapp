@@ -1,11 +1,11 @@
 /**
  * FILE PATH: backend/server.js
- * * Main server entry point. Initializes Express, DB, Middleware, Routes, and Socket.IO.
+ * ✅ CORRECTED: Removed express-fileupload to resolve middleware conflict with multer.
  */
 import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
-import fileUpload from 'express-fileupload';
+// import fileUpload from 'express-fileupload'; // ❌ REMOVED: This line was causing a conflict.
 import { createServer } from 'http';
 import helmet from 'helmet';
 
@@ -20,12 +20,12 @@ import { errorHandler } from './middleware/errorHandler.js';
 import authRoutes from './routes/auth.js';
 import roomsRoutes from './routes/rooms.js';
 import routinesRoutes from './routes/routines.js';
-import sessionsRoutes from './routes/sessions.js'; // ⭐️ ADDED: Sessions route
+import sessionsRoutes from './routes/sessions.js';
 import interactionsRoutes from './routes/interactions.js';
 import aiRoutes from './routes/ai.js';
 
 // Socket.IO Import
-import initializeSocketIO from './socket/index.js'; // ⭐️ ADDED: Socket initializer
+import initializeSocketIO from './socket/index.js';
 
 // ======================= INITIALIZATION =======================
 const app = express();
@@ -47,20 +47,24 @@ app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
 // ======================= BODY & FILE PARSING =======================
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+
+/*
+// ❌ REMOVED: This entire block was conflicting with the 'multer' package
+// used in your routes. Only one file upload handler should be used.
 app.use(fileUpload({
   limits: { fileSize: parseInt(process.env.MAX_FILE_SIZE) || 10 * 1024 * 1024 },
   abortOnLimit: true,
   createParentPath: true,
 }));
+*/
 
 // ======================= PASSPORT =======================
 app.use(passport.initialize());
 
 // ======================= CONNECT DATABASE =======================
 connectDB();
-
+app.use('/uploads', express.static('uploads'));
 // ======================= SOCKET.IO SETUP =======================
-// ⭐️ Replaced inline code with dedicated initializer function
 const io = initializeSocketIO(httpServer, app); 
 console.log('✅ Socket.IO server initialized.');
 
@@ -68,8 +72,8 @@ console.log('✅ Socket.IO server initialized.');
 // ======================= ROUTES =======================
 app.use('/api/auth', authRoutes);
 app.use('/api/rooms', roomsRoutes);
-app.use('/api/routines', routinesRoutes); // Renamed from selfstudy for clarity
-app.use('/api/sessions', sessionsRoutes); // ⭐️ ADDED: The core session route
+app.use('/api/routines', routinesRoutes);
+app.use('/api/sessions', sessionsRoutes);
 app.use('/api/interactions', interactionsRoutes);
 app.use('/api/ai', aiRoutes);
 

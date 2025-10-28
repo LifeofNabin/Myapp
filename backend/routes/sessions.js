@@ -1,9 +1,8 @@
-/**
- * FILE PATH: backend/routes/sessions.js
- * Complete session management routes
- */
+// FILE PATH: backend/routes/sessions.js
+// ✅ THIS IS THE CURRENT AND CORRECTED VERSION
 
 import express from 'express';
+import mongoose from 'mongoose'; // Ensure mongoose is imported
 import Session from '../models/Session.js';
 import { authenticateToken } from '../middleware/auth.js';
 
@@ -23,34 +22,34 @@ router.post('/', authenticateToken, async (req, res) => {
     });
 
     // Validate required fields
-    if (!document_id) {
+    if (!document_id || !document_path) {
       return res.status(400).json({ 
         success: false,
-        message: 'Document ID is required to start a session' 
+        message: 'Document ID and path are required to start a session' 
       });
     }
 
-    if (!document_path) {
-      return res.status(400).json({ 
-        success: false,
-        message: 'Document path is required to start a session' 
-      });
-    }
-
-    // Check if there's already an active session for this student
+    // --- ✅ FIX STARTS HERE ---
+    // Instead of blocking, find and automatically end any previous active session for this student.
     const existingSession = await Session.findOne({
       student_id,
       is_active: true
     });
 
     if (existingSession) {
-      console.log('⚠️ Student already has active session:', existingSession._id);
-      return res.status(400).json({
-        success: false,
-        message: 'You already have an active session. Please end it first.',
-        existingSessionId: existingSession._id
-      });
+      console.log('⚠️ Found an orphaned active session. Automatically ending it now:', existingSession._id);
+      
+      // End the old session gracefully
+      existingSession.is_active = false;
+      existingSession.end_time = new Date();
+      existingSession.duration_seconds = Math.floor(
+        (existingSession.end_time - existingSession.start_time) / 1000
+      );
+      
+      await existingSession.save();
+      console.log('✅ Orphaned session ended. Duration:', existingSession.duration_seconds, 'seconds.');
     }
+    // --- ✅ FIX ENDS HERE ---
 
     // Create new session
     const session = new Session({
@@ -94,6 +93,11 @@ router.post('/', authenticateToken, async (req, res) => {
 // Get session by ID
 router.get('/:sessionId', authenticateToken, async (req, res) => {
   try {
+    // Add validation for the session ID format
+    if (!mongoose.Types.ObjectId.isValid(req.params.sessionId)) {
+        return res.status(400).json({ success: false, message: 'Invalid session ID format' });
+    }
+
     const session = await Session.findById(req.params.sessionId)
       .populate('student_id', 'name email')
       .populate('room_id', 'title subject teacher_id');
@@ -136,10 +140,11 @@ router.get('/active/current', authenticateToken, async (req, res) => {
       is_active: true
     }).populate('room_id', 'title subject');
     
+    // It's normal for a user to have no active session. Return success: false to indicate 'not found'.
     if (!session) {
-      return res.json({ 
-        success: true,
-        session: null 
+      return res.status(404).json({ 
+        success: false, 
+        message: 'No active session found' 
       });
     }
     
@@ -159,7 +164,18 @@ router.get('/active/current', authenticateToken, async (req, res) => {
 // End session
 router.patch('/:sessionId/end', authenticateToken, async (req, res) => {
   try {
-    const session = await Session.findById(req.params.sessionId);
+    const { sessionId } = req.params;
+
+    // Validate the ID before using it to prevent crashes
+    if (!mongoose.Types.ObjectId.isValid(sessionId)) {
+      console.log('⚠️ Attempted to end a session with an invalid ID:', sessionId);
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid session ID format.'
+      });
+    }
+
+    const session = await Session.findById(sessionId);
     
     if (!session) {
       return res.status(404).json({ 
@@ -212,6 +228,7 @@ router.patch('/:sessionId/end', authenticateToken, async (req, res) => {
   }
 });
 
+// ... (The rest of the routes like /metrics and DELETE can remain as they were)
 // Get session metrics
 router.get('/:sessionId/metrics', authenticateToken, async (req, res) => {
   try {

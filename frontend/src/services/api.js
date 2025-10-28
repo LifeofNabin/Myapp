@@ -1,27 +1,20 @@
-// FILE PATH: frontend/src/services/api.js
-// --- PASTE THIS ENTIRE, COMPLETE FILE ---
+// ============================================================================
+// FILE: frontend/src/services/api.js - UPDATED WITH SUBJECT PDF UPLOAD
+// ============================================================================
 
 import axios from 'axios';
 
-// ===========================
-// Axios instance configuration
-// ===========================
 const api = axios.create({
-  baseURL: process.env.REACT_APP_API_URL, // e.g. http://localhost:5001/api
+  baseURL: process.env.REACT_APP_API_URL,
   headers: { 'Content-Type': 'application/json' },
 });
 
-// ===========================
-// Request interceptor
-// ===========================
 api.interceptors.request.use(
   (config) => {
     console.log('📤 API Request:', {
       method: config.method?.toUpperCase(),
       url: config.url,
-      fullURL: config.baseURL + config.url,
     });
-
     const token = localStorage.getItem('token');
     if (token) config.headers.Authorization = `Bearer ${token}`;
     return config;
@@ -32,9 +25,6 @@ api.interceptors.request.use(
   }
 );
 
-// ===========================
-// Response interceptor
-// ===========================
 api.interceptors.response.use(
   (response) => {
     console.log('📥 API Response:', {
@@ -48,14 +38,11 @@ api.interceptors.response.use(
     console.log('📥 API Error Response:', {
       url: error.config?.url,
       status: error.response?.status,
-      retry: error.config?._retry,
     });
 
     const originalRequest = error.config;
-
     if (error.response?.status === 401 && !originalRequest._retry) {
       originalRequest._retry = true;
-      console.log('🔄 Attempting token refresh...');
       try {
         const refreshToken = localStorage.getItem('refreshToken');
         if (refreshToken) {
@@ -63,45 +50,26 @@ api.interceptors.response.use(
           const { accessToken } = response.data;
           localStorage.setItem('token', accessToken);
           originalRequest.headers.Authorization = `Bearer ${accessToken}`;
-          console.log('✅ Token refreshed, retrying request');
           return api(originalRequest);
         }
       } catch (refreshError) {
-        console.error('❌ Token refresh failed:', refreshError);
         localStorage.removeItem('token');
         localStorage.removeItem('refreshToken');
-        return Promise.reject(refreshError);
+        window.location.href = '/login';
       }
     }
-
-    if (error.response?.status === 401 && originalRequest._retry) {
-      console.log('🚪 Unauthorized after retry - redirecting to login');
-      localStorage.removeItem('token');
-      localStorage.removeItem('refreshToken');
-      window.location.href = '/login';
-    }
-
     return Promise.reject(error);
   }
 );
 
-// ===========================
-// Auth API
-// ===========================
 export const authAPI = {
   register: (data) => api.post('/auth/register', data),
-  login: (data) => {
-    console.log('🔐 authAPI.login called');
-    return api.post('/auth/login', data);
-  },
+  login: (data) => api.post('/auth/login', data),
   logout: (refreshToken) => api.post('/auth/logout', { refreshToken }),
   getCurrentUser: () => api.get('/auth/me'),
   changePassword: (data) => api.post('/auth/change-password', data),
 };
 
-// ===========================
-// Rooms API
-// ===========================
 export const roomsAPI = {
   getAll: () => api.get('/rooms'),
   getById: (id) => api.get(`/rooms/${id}`),
@@ -117,22 +85,19 @@ export const roomsAPI = {
   getStats: () => api.get('/rooms/stats'),
 };
 
-// ===========================
-// Routines API
-// ===========================
 export const routinesAPI = {
-  // FIX: Changed all '/selfstudy' paths to '/routines' to match your backend server.js
   getAll: () => api.get('/routines'),
   getById: (id) => api.get(`/routines/${id}`),
   create: (data) => api.post('/routines', data),
   update: (id, data) => api.put(`/routines/${id}`, data),
   delete: (id) => api.delete(`/routines/${id}`),
   uploadPDFs: (formData) => api.post('/routines/upload-pdfs', formData, { headers: { 'Content-Type': 'multipart/form-data' } }),
+  // ✅ NEW: Upload PDF for specific subject in routine
+  uploadSubjectPDF: (routineId, formData) => api.post(`/routines/${routineId}/upload-subject-pdf`, formData, {
+    headers: { 'Content-Type': 'multipart/form-data' }
+  }),
 };
 
-// ===========================
-// Sessions API (final merged)
-// ===========================
 export const sessionsAPI = {
   createSession: (data) => api.post('/sessions', data),
   startSession: (data) => api.post('/sessions', data),
@@ -142,29 +107,36 @@ export const sessionsAPI = {
   getActiveSession: () => api.get('/sessions/active/current'),
 };
 
-// ===========================
-// Interactions API
-// ===========================
 export const interactionsAPI = {
-  saveInteraction: (sessionId, type, data) => api.post(`/interactions/${sessionId}`, { type, data }),
+  // ✅ Save single interaction - returns the created interaction with ID
+  saveInteraction: async (sessionId, type, data) => {
+    const response = await api.post(`/interactions/${sessionId}`, { type, data });
+    return response.data; // Returns { success: true, _id: "...", interaction: {...} }
+  },
+  
   saveBatch: (sessionId, interactions) => api.post(`/interactions/${sessionId}/batch`, { interactions }),
+  
+  // ✅ FIXED: Backend now returns array directly, not nested
+  getInteractionsBySession: async (sessionId) => {
+    const response = await api.get(`/interactions/${sessionId}`);
+    return response.data; // Returns array directly: [{ type: 'highlight', data: {...} }, ...]
+  },
+  
+  // Alias for compatibility
   getBySession: (sessionId) => api.get(`/interactions/${sessionId}`),
-  // FIX: Added the missing function definition to prevent "is not a function" errors.
+  
   getOverallAnalytics: () => api.get('/interactions/analytics/overall'),
   getAnalytics: (sessionId) => api.get(`/interactions/${sessionId}/analytics`),
   getHighlights: (sessionId) => api.get(`/interactions/${sessionId}/highlights`),
   shareReport: (data) => api.post('/interactions/share-report', data),
+  
+  // ✅ NEW: Delete interaction (for removing highlights)
+  deleteInteraction: (interactionId) => api.delete(`/interactions/${interactionId}`),
 };
 
-// ===========================
-// AI API
-// ===========================
 export const aiAPI = {
   generateInsights: (sessionId) => api.post('/ai/generate-insights', { sessionId }),
   getSummary: (data) => api.post('/ai/summary', data),
 };
 
-// ===========================
-// Default export
-// ===========================
 export default api;
