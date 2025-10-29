@@ -1,8 +1,10 @@
 // frontend/src/components/teacher/TeacherDashboard.js
+// ✅ COMPLETE VERSION: Teacher profile display + All previous features
+
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { authAPI, roomsAPI } from '../../services/api'; 
-import { Users, Plus, UserPlus, Upload, Edit, Trash2, Monitor, LogOut, BookOpen, Clock } from 'lucide-react'; // Added LogOut, BookOpen, Clock
+import { Users, Plus, UserPlus, Upload, Edit, Trash2, Monitor, LogOut, BookOpen, Clock, Settings, Bell } from 'lucide-react';
 import RoomCreation from './RoomCreation';
 import LiveMetrics from './LiveMetrics';
 import AddStudentModal from './AddStudentModal';
@@ -22,7 +24,7 @@ const TeacherDashboard = () => {
   const [showUploadPDFModal, setShowUploadPDFModal] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
-  const [activeRoom, setActiveRoom] = useState(null); // Room for modal actions
+  const [activeRoom, setActiveRoom] = useState(null);
 
   useEffect(() => {
     fetchUserData();
@@ -35,13 +37,13 @@ const TeacherDashboard = () => {
       setUser(response.data);
     } catch (error) {
       console.error('Error fetching user:', error);
+      navigate('/login');
     }
   };
 
   const fetchRooms = async () => {
     try {
       const response = await roomsAPI.getAll();
-      // Handle the response structure being an array or an object with a 'rooms' key
       const roomsArray = Array.isArray(response.data) ? response.data : response.data.rooms || [];
       setRooms(roomsArray);
     } catch (error) {
@@ -52,28 +54,21 @@ const TeacherDashboard = () => {
     }
   };
 
-  // ⭐️ LOGOUT FUNCTIONALITY ⭐️
   const handleLogout = async () => {
     try {
-      // 1. Attempt to call backend logout endpoint (optional, usually clears server session/refresh token)
       const refreshToken = localStorage.getItem('refreshToken');
       if (refreshToken) {
-        // Assuming authAPI.logout expects the refreshToken in the body
         await authAPI.logout(refreshToken);
       }
     } catch (error) {
       console.warn('Backend logout failed or error:', error);
-      // Continue to client-side clear even if backend fails
     } finally {
-      // 2. Clear client-side tokens and data
       localStorage.removeItem('token'); 
       localStorage.removeItem('refreshToken');
-      // 3. Redirect to the login page
       navigate('/login'); 
     }
   };
 
-  // ROOM CREATION / UPDATE handlers (Kept from previous steps)
   const handleRoomCreated = (newRoom) => {
     setRooms(prev => [newRoom, ...prev]);
     setShowCreateForm(false);
@@ -88,12 +83,10 @@ const TeacherDashboard = () => {
   };
 
   const handleStudentAdded = (roomId, studentEmail) => {
-    // Refresh rooms or update state
     fetchRooms();
   };
 
   const handlePDFUploaded = (roomId, filename) => {
-    // Refresh rooms or update state
     fetchRooms();
   };
 
@@ -106,7 +99,6 @@ const TeacherDashboard = () => {
   const handleCloseCreateForm = () => setShowCreateForm(false);
   const handleMonitor = (room) => setSelectedRoom(room);
 
-  // Modal action handlers
   const handleAddStudent = (room) => {
     setActiveRoom(room);
     setShowAddStudentModal(true);
@@ -140,7 +132,6 @@ const TeacherDashboard = () => {
     );
   }
 
-  // MODAL RENDERING (kept from your previous code)
   if (showCreateForm) {
     return <RoomCreation onClose={handleCloseCreateForm} onRoomCreated={handleRoomCreated} />;
   }
@@ -162,36 +153,125 @@ const TeacherDashboard = () => {
     return <LiveMetrics room={selectedRoom} onBack={onBack} />;
   }
 
-  // MAIN DASHBOARD RENDER
   return (
-    <div className="min-h-screen bg-gradient-to-br from-purple-50 to-indigo-100 p-8">
-      <div className="max-w-7xl mx-auto">
-        {/* Header */}
-        <div className="flex items-center justify-between mb-8">
-          <div>
-            <h1 className="text-3xl font-bold text-gray-800">Classroom Dashboard</h1>
-            <p className="text-gray-600 mt-1">Manage your study rooms and students</p>
+    <div className="min-h-screen bg-gradient-to-br from-purple-50 to-indigo-100">
+      {/* ✅ NEW: Header with User Profile */}
+      <header className="bg-white shadow-md sticky top-0 z-10">
+        <div className="max-w-7xl mx-auto px-6 py-4 flex items-center justify-between">
+          {/* Logo Section */}
+          <div className="flex items-center space-x-3">
+            <div className="bg-gradient-to-br from-purple-600 to-indigo-600 p-2 rounded-xl">
+              <BookOpen className="h-6 w-6 text-white" />
+            </div>
+            <div>
+              <h1 className="text-2xl font-bold text-gray-800">StudyPulse</h1>
+              <p className="text-xs text-gray-500">Teacher Dashboard</p>
+            </div>
           </div>
-          <div className="flex space-x-4">
-            {/* Create Room Button */}
-            <button
-              onClick={() => setShowCreateForm(true)}
-              className="bg-gradient-to-r from-purple-600 to-indigo-600 hover:shadow-lg text-white px-6 py-3 rounded-xl flex items-center transition-all font-semibold"
-            >
-              <Plus className="h-5 w-5 mr-2" /> Create New Room
+
+          {/* Right Section: User Profile + Actions */}
+          <div className="flex items-center space-x-4">
+            {/* Notifications */}
+            <button className="p-2 hover:bg-gray-100 rounded-full transition-colors relative">
+              <Bell className="h-5 w-5 text-gray-600" />
+              <span className="absolute top-1 right-1 h-2 w-2 bg-red-500 rounded-full"></span>
             </button>
 
-            {/* ⭐️ LOGOUT BUTTON ⭐️ */}
-            <button
+            {/* Settings */}
+            <button className="p-2 hover:bg-gray-100 rounded-full transition-colors">
+              <Settings className="h-5 w-5 text-gray-600" />
+            </button>
+
+            {/* ✅ User Profile Display */}
+            <div className="flex items-center space-x-3">
+              <div className="text-right">
+                <p className="text-sm font-medium text-gray-800">{user?.name || 'Teacher'}</p>
+                <p className="text-xs text-gray-500">Teacher</p>
+              </div>
+              <div className="h-10 w-10 bg-gradient-to-br from-purple-500 to-indigo-600 rounded-full flex items-center justify-center text-white font-semibold text-lg">
+                {user?.name?.charAt(0).toUpperCase() || 'T'}
+              </div>
+            </div>
+
+            {/* ✅ Logout Button */}
+            <button 
               onClick={handleLogout}
-              className="bg-red-500 hover:bg-red-600 text-white px-6 py-3 rounded-xl flex items-center transition-all font-semibold"
+              className="p-2 hover:bg-red-50 rounded-full text-red-600 transition-colors" 
+              title="Logout"
             >
-              <LogOut className="h-5 w-5 mr-2" /> Logout
+              <LogOut className="h-5 w-5" />
             </button>
           </div>
         </div>
+      </header>
 
-        {/* Empty State / Rooms Grid */}
+      {/* Main Content */}
+      <div className="max-w-7xl mx-auto p-8">
+        {/* Welcome Banner */}
+        <div className="bg-gradient-to-r from-purple-600 to-indigo-600 rounded-2xl shadow-xl p-8 mb-8 text-white">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-3xl font-bold mb-2">Welcome back, {user?.name?.split(' ')[0]}! 👋</h2>
+              <p className="text-purple-100">Manage your classrooms and monitor student progress</p>
+            </div>
+            <div className="bg-white bg-opacity-20 rounded-xl p-4 text-center">
+              <Users className="h-8 w-8 mx-auto mb-2" />
+              <p className="text-2xl font-bold">{rooms.length}</p>
+              <p className="text-sm text-purple-100">Active Rooms</p>
+            </div>
+          </div>
+        </div>
+
+        {/* Quick Stats */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+          <div className="bg-white rounded-xl shadow-md p-6 border-l-4 border-purple-500">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm text-gray-600 mb-1">Total Rooms</p>
+                <p className="text-3xl font-bold text-gray-800">{rooms.length}</p>
+              </div>
+              <BookOpen className="h-12 w-12 text-purple-500 opacity-80" />
+            </div>
+          </div>
+          <div className="bg-white rounded-xl shadow-md p-6 border-l-4 border-green-500">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm text-gray-600 mb-1">Total Students</p>
+                <p className="text-3xl font-bold text-gray-800">
+                  {rooms.reduce((sum, room) => sum + (room.allowed_students?.length || 0), 0)}
+                </p>
+              </div>
+              <Users className="h-12 w-12 text-green-500 opacity-80" />
+            </div>
+          </div>
+          <div className="bg-white rounded-xl shadow-md p-6 border-l-4 border-blue-500">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm text-gray-600 mb-1">Active Rooms</p>
+                <p className="text-3xl font-bold text-gray-800">
+                  {rooms.filter(room => room.is_active).length}
+                </p>
+              </div>
+              <Monitor className="h-12 w-12 text-blue-500 opacity-80" />
+            </div>
+          </div>
+        </div>
+
+        {/* Action Buttons */}
+        <div className="flex items-center justify-between mb-6">
+          <div>
+            <h3 className="text-2xl font-bold text-gray-800">My Classrooms</h3>
+            <p className="text-gray-600 mt-1">Manage and monitor your study rooms</p>
+          </div>
+          <button
+            onClick={() => setShowCreateForm(true)}
+            className="bg-gradient-to-r from-purple-600 to-indigo-600 hover:shadow-lg text-white px-6 py-3 rounded-xl flex items-center transition-all font-semibold"
+          >
+            <Plus className="h-5 w-5 mr-2" /> Create New Room
+          </button>
+        </div>
+
+        {/* Rooms Grid or Empty State */}
         {(!rooms || rooms.length === 0) ? (
           <div className="bg-white rounded-xl shadow-md p-12 text-center">
             <Users className="h-24 w-24 text-gray-300 mx-auto mb-6" />
@@ -207,7 +287,6 @@ const TeacherDashboard = () => {
             </button>
           </div>
         ) : (
-          /* Rooms Grid */
           <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-6">
             {rooms.map(room => (
               <div 
@@ -227,8 +306,7 @@ const TeacherDashboard = () => {
                     </span>
                   </div>
                   <h3 className="text-xl font-bold mb-1">{room.title}</h3>
-                  {/* NOTE: Assuming 'room.subject' is available from the API response now */}
-                  <p className="text-purple-100 text-sm">Subject: {room.subject}</p> 
+                  <p className="text-purple-100 text-sm">Subject: {room.subject || 'Not specified'}</p>
                 </div>
 
                 {/* Room Info */}
@@ -244,18 +322,16 @@ const TeacherDashboard = () => {
                         {room.allowed_students?.length || 0}/{room.max_students || 20}
                       </span>
                     </div>
-                    {/* NOTE: Assuming 'room.has_pdf' and 'room.pdf_name' are available from the API response now */}
                     {room.has_pdf && ( 
                       <div className="flex items-center gap-2 text-xs bg-yellow-50 text-yellow-700 px-3 py-2 rounded-lg">
                         <Upload className="w-4 h-4" />
-                        <span className="font-medium truncate">{room.pdf_name}</span>
+                        <span className="font-medium truncate">{room.pdf_name || 'PDF uploaded'}</span>
                       </div>
                     )}
                   </div>
 
                   {/* Action Buttons */}
                   <div className="space-y-2">
-                    {/* Primary Monitor Button */}
                     <button
                       onClick={() => handleMonitor(room)}
                       className="w-full px-4 py-2.5 bg-gradient-to-r from-green-500 to-emerald-500 text-white rounded-xl font-semibold hover:shadow-md transition-all flex items-center justify-center gap-2"
@@ -264,7 +340,6 @@ const TeacherDashboard = () => {
                       Monitor Room
                     </button>
 
-                    {/* Secondary Actions Grid */}
                     <div className="grid grid-cols-2 gap-2">
                       <button
                         onClick={() => handleAddStudent(room)}
@@ -282,7 +357,6 @@ const TeacherDashboard = () => {
                       </button>
                     </div>
 
-                    {/* Edit and Delete */}
                     <div className="grid grid-cols-2 gap-2">
                       <button
                         onClick={() => handleEdit(room)}

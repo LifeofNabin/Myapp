@@ -1,5 +1,5 @@
 // FILE PATH: frontend/src/components/student/StudentDashboard.js
-// ✅ FINAL VERSION: Includes the fix to allow replacing an already uploaded PDF.
+// ✅ COMPLETE VERSION: Teacher names + PDF status badges + All previous fixes
 
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -296,150 +296,141 @@ const StudentDashboard = () => {
   };
 
   const handleStartRoomSession = async (room) => {
-  if (!room.pdf_path && !room.has_pdf) {
-    alert('This room has no study materials yet. Please contact your teacher.');
-    return;
-  }
-  
-  const resumableSessionId = resumableSession?.session?._id;
-  if (resumableSessionId) {
-    try {
-      await sessionsAPI.endSession(resumableSessionId);
-      setResumableSession(null);
-    } catch (error) { console.error('❌ Error ending previous session:', error); }
-  }
-  
-  try {
-    // ✅ Normalize the document path
-    let documentPath = room.pdf_path;
-    if (documentPath && documentPath.includes('/uploads/')) {
-      const uploadsIndex = documentPath.indexOf('/uploads/');
-      documentPath = documentPath.substring(uploadsIndex);
+    if (!room.pdf_path && !room.has_pdf) {
+      alert('This room has no study materials yet. Please contact your teacher.');
+      return;
     }
     
-    const sessionData = { 
-      room_id: room._id, 
-      document_id: room._id, 
-      document_path: documentPath  // ← Use normalized path
-    };
-    const response = await sessionsAPI.createSession(sessionData);
-    
-    if (!response.data.success) throw new Error(response.data.message || 'Failed to create session');
-    
-    const session = response.data.session;
-    setActiveSession({ 
-      type: 'room', 
-      room, 
-      sessionId: session._id, 
-      session: session, 
-      documentPath: documentPath  // ← Use normalized path here too
-    });
-  } catch (error) {
-    console.error('❌ Error starting session:', error);
-    alert(`Failed to start session: ${error.response?.data?.message || error.message || 'Unknown error'}`);
-  }
-};
-
-  const handleStartSelfStudy = async (routine, subjectOrData) => {
-  // ✅ Handle both string (subject name) and object (subject data)
-  const subjectName = typeof subjectOrData === 'string' 
-    ? subjectOrData 
-    : subjectOrData.name;
-  
-  const subjectData = typeof subjectOrData === 'object' && subjectOrData.name
-    ? subjectOrData
-    : routine.subjects?.find(s => s.name === subjectName);
-
-  console.log('🚀 Starting self-study:', {
-    routine: routine.title,
-    subjectName,
-    subjectData,
-    hasPDF: subjectData?.pdf_path || subjectData?.has_pdf
-  });
-
-  // ✅ Check for PDF with better validation
-  if (!subjectData?.pdf_path && !subjectData?.has_pdf && !subjectData?.pdfs?.length) {
-    alert(`Please upload a PDF for "${subjectName}" before starting the session.`);
-    console.warn('⚠️ No PDF available for subject:', subjectName);
-    return;
-  }
-
-  const resumableSessionId = resumableSession?.session?._id;
-  if (resumableSessionId) {
-    try {
-      await sessionsAPI.endSession(resumableSessionId);
-      setResumableSession(null);
-    } catch (error) { 
-      console.error('❌ Error ending previous session:', error); 
-    }
-  }
-  
-  try {
-    // ✅ Use normalized path from subject data
-    let documentPath = subjectData.pdf_path || subjectData.pdf_url;
-    
-    // If StudyPlan uploaded PDFs, use the first one
-    if (subjectData.pdfs && subjectData.pdfs.length > 0) {
-      documentPath = subjectData.pdfs[0].path || subjectData.pdfs[0].url;
-    }
-
-    console.log('📄 Using document path:', documentPath);
-
-    const sessionData = { 
-      document_id: routine._id, 
-      document_path: documentPath 
-    };
-    
-    const response = await sessionsAPI.createSession(sessionData);
-    
-    if (!response.data.success) {
-      throw new Error(response.data.message || 'Failed to create session');
-    }
-    
-    const session = response.data.session;
-    setActiveSession({ 
-      type: 'self-study', 
-      routine, 
-      subject: subjectName,  // ✅ Always store as string
-      sessionId: session._id, 
-      session: session, 
-      documentPath: documentPath 
-    });
-
-    console.log('✅ Self-study session started successfully');
-  } catch (error) {
-    console.error('❌ Error starting self-study session:', error);
-    alert(`Failed to start session: ${error.response?.data?.message || error.message}`);
-  }
-};
-
-
-const handleEndSession = async () => {
-  const sessionId = activeSession?.session?._id; 
-  if (sessionId) {
-    try {
-      const response = await sessionsAPI.endSession(sessionId);
-      console.log('✅ Session ended successfully:', response.data);
-    } catch (error) {
-      console.error('❌ Error ending session:', error);
-      console.error('❌ Error details:', error.response?.data);
-      console.error('❌ Error message:', error.message);
-      
-      // ✅ If session is already ended, that's fine - don't show error
-      if (error.response?.data?.message === 'Session is already ended') {
-        console.log('ℹ️ Session was already ended, continuing...');
-      } else {
-        // Only alert for real errors
-        alert(`Failed to end session: ${error.response?.data?.message || error.message}`);
-        return; // Don't clear session if there's a real error
+    const resumableSessionId = resumableSession?.session?._id;
+    if (resumableSessionId) {
+      try {
+        await sessionsAPI.endSession(resumableSessionId);
+        setResumableSession(null);
+      } catch (error) { 
+        console.error('❌ Error ending previous session:', error); 
       }
     }
-  }
-  
-  // Clear session state
-  setActiveSession(null);
-  setResumableSession(null);
-};
+    
+    try {
+      let documentPath = room.pdf_path;
+      if (documentPath && documentPath.includes('/uploads/')) {
+        const uploadsIndex = documentPath.indexOf('/uploads/');
+        documentPath = documentPath.substring(uploadsIndex);
+      }
+      
+      const sessionData = { 
+        room_id: room._id, 
+        document_id: room._id, 
+        document_path: documentPath
+      };
+      const response = await sessionsAPI.createSession(sessionData);
+      
+      if (!response.data.success) throw new Error(response.data.message || 'Failed to create session');
+      
+      const session = response.data.session;
+      setActiveSession({ 
+        type: 'room', 
+        room, 
+        sessionId: session._id, 
+        session: session, 
+        documentPath: documentPath
+      });
+    } catch (error) {
+      console.error('❌ Error starting session:', error);
+      alert(`Failed to start session: ${error.response?.data?.message || error.message || 'Unknown error'}`);
+    }
+  };
+
+  const handleStartSelfStudy = async (routine, subjectOrData) => {
+    const subjectName = typeof subjectOrData === 'string' 
+      ? subjectOrData 
+      : subjectOrData.name;
+    
+    const subjectData = typeof subjectOrData === 'object' && subjectOrData.name
+      ? subjectOrData
+      : routine.subjects?.find(s => s.name === subjectName);
+
+    console.log('🚀 Starting self-study:', {
+      routine: routine.title,
+      subjectName,
+      subjectData,
+      hasPDF: subjectData?.pdf_path || subjectData?.has_pdf
+    });
+
+    if (!subjectData?.pdf_path && !subjectData?.has_pdf && !subjectData?.pdfs?.length) {
+      alert(`Please upload a PDF for "${subjectName}" before starting the session.`);
+      console.warn('⚠️ No PDF available for subject:', subjectName);
+      return;
+    }
+
+    const resumableSessionId = resumableSession?.session?._id;
+    if (resumableSessionId) {
+      try {
+        await sessionsAPI.endSession(resumableSessionId);
+        setResumableSession(null);
+      } catch (error) { 
+        console.error('❌ Error ending previous session:', error); 
+      }
+    }
+    
+    try {
+      let documentPath = subjectData.pdf_path || subjectData.pdf_url;
+      
+      if (subjectData.pdfs && subjectData.pdfs.length > 0) {
+        documentPath = subjectData.pdfs[0].path || subjectData.pdfs[0].url;
+      }
+
+      console.log('📄 Using document path:', documentPath);
+
+      const sessionData = { 
+        document_id: routine._id, 
+        document_path: documentPath 
+      };
+      
+      const response = await sessionsAPI.createSession(sessionData);
+      
+      if (!response.data.success) {
+        throw new Error(response.data.message || 'Failed to create session');
+      }
+      
+      const session = response.data.session;
+      setActiveSession({ 
+        type: 'self-study', 
+        routine, 
+        subject: subjectName,
+        sessionId: session._id, 
+        session: session, 
+        documentPath: documentPath 
+      });
+
+      console.log('✅ Self-study session started successfully');
+    } catch (error) {
+      console.error('❌ Error starting self-study session:', error);
+      alert(`Failed to start session: ${error.response?.data?.message || error.message}`);
+    }
+  };
+
+  const handleEndSession = async () => {
+    const sessionId = activeSession?.session?._id; 
+    if (sessionId) {
+      try {
+        const response = await sessionsAPI.endSession(sessionId);
+        console.log('✅ Session ended successfully:', response.data);
+      } catch (error) {
+        console.error('❌ Error ending session:', error);
+        
+        if (error.response?.data?.message === 'Session is already ended') {
+          console.log('ℹ️ Session was already ended, continuing...');
+        } else {
+          alert(`Failed to end session: ${error.response?.data?.message || error.message}`);
+          return;
+        }
+      }
+    }
+    
+    setActiveSession(null);
+    setResumableSession(null);
+  };
 
   const handleMetricsUpdate = (newMetrics) => {
     setCurrentMetrics(prev => ({ ...prev, ...newMetrics }));
@@ -455,7 +446,8 @@ const handleEndSession = async () => {
   };
 
   const filteredRooms = rooms.filter(room => {
-    const matchesSearch = room.title?.toLowerCase().includes(searchQuery.toLowerCase()) || room.subject?.toLowerCase().includes(searchQuery.toLowerCase());
+    const matchesSearch = room.title?.toLowerCase().includes(searchQuery.toLowerCase()) || 
+                         room.subject?.toLowerCase().includes(searchQuery.toLowerCase());
     const matchesFilter = filterSubject === 'all' || room.subject === filterSubject;
     return matchesSearch && matchesFilter;
   });
@@ -514,29 +506,33 @@ const handleEndSession = async () => {
     <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100">
       <header className="bg-white shadow-md sticky top-0 z-10">
         <div className="max-w-7xl mx-auto px-6 py-4 flex items-center justify-between">
+          <div className="flex items-center space-x-3">
+            <div className="bg-gradient-to-br from-blue-600 to-purple-600 p-2 rounded-xl">
+              <BookOpen className="h-6 w-6 text-white" />
+            </div>
+            <div>
+              <h1 className="text-2xl font-bold text-gray-800">StudyPulse</h1>
+              <p className="text-xs text-gray-500">Smart Learning Platform</p>
+            </div>
+          </div>
+          <div className="flex items-center space-x-4">
+            <Notifications />
+            <button className="p-2 hover:bg-gray-100 rounded-full transition-colors">
+              <Settings className="h-5 w-5 text-gray-600" />
+            </button>
             <div className="flex items-center space-x-3">
-                <div className="bg-gradient-to-br from-blue-600 to-purple-600 p-2 rounded-xl">
-                    <BookOpen className="h-6 w-6 text-white" />
-                </div>
-                <div>
-                    <h1 className="text-2xl font-bold text-gray-800">StudyPulse</h1>
-                    <p className="text-xs text-gray-500">Smart Learning Platform</p>
-                </div>
+              <div className="text-right">
+                <p className="text-sm font-medium text-gray-800">{user?.name}</p>
+                <p className="text-xs text-gray-500">Student</p>
+              </div>
+              <div className="h-10 w-10 bg-gradient-to-br from-blue-500 to-purple-600 rounded-full flex items-center justify-center text-white font-semibold text-lg">
+                {user?.name?.charAt(0).toUpperCase()}
+              </div>
             </div>
-            <div className="flex items-center space-x-4">
-                <Notifications />
-                <button className="p-2 hover:bg-gray-100 rounded-full transition-colors"><Settings className="h-5 w-5 text-gray-600" /></button>
-                <div className="flex items-center space-x-3">
-                    <div className="text-right">
-                        <p className="text-sm font-medium text-gray-800">{user?.name}</p>
-                        <p className="text-xs text-gray-500">Student</p>
-                    </div>
-                    <div className="h-10 w-10 bg-gradient-to-br from-blue-500 to-purple-600 rounded-full flex items-center justify-center text-white font-semibold text-lg">
-                        {user?.name?.charAt(0).toUpperCase()}
-                    </div>
-                </div>
-                <button onClick={handleLogout} className="p-2 hover:bg-red-50 rounded-full text-red-600 transition-colors" title="Logout"><LogOut className="h-5 w-5" /></button>
-            </div>
+            <button onClick={handleLogout} className="p-2 hover:bg-red-50 rounded-full text-red-600 transition-colors" title="Logout">
+              <LogOut className="h-5 w-5" />
+            </button>
+          </div>
         </div>
       </header>
 
@@ -555,7 +551,8 @@ const handleEndSession = async () => {
               </div>
               <div className="flex space-x-3">
                 <button onClick={handleResumeSession} className="bg-white text-orange-600 px-6 py-3 rounded-lg font-semibold hover:bg-orange-50 transition-colors flex items-center space-x-2">
-                  <PlayCircle className="h-5 w-5" /><span>Resume</span>
+                  <PlayCircle className="h-5 w-5" />
+                  <span>Resume</span>
                 </button>
                 <button onClick={handleDiscardSession} className="bg-white bg-opacity-20 text-white px-6 py-3 rounded-lg font-semibold hover:bg-opacity-30 transition-colors">
                   End & Start Fresh
@@ -582,117 +579,354 @@ const handleEndSession = async () => {
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
-            <div className="bg-white rounded-xl shadow-md p-6 border-l-4 border-blue-500 hover:shadow-lg transition-shadow">
-                <div className="flex items-center justify-between"><p className="text-3xl font-bold text-gray-800">{stats.totalHours}</p><Clock className="h-12 w-12 text-blue-500 opacity-80" /></div>
+          <div className="bg-white rounded-xl shadow-md p-6 border-l-4 border-blue-500 hover:shadow-lg transition-shadow">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm text-gray-600 mb-1">Total Study Time</p>
+                <p className="text-3xl font-bold text-gray-800">{stats.totalHours}h</p>
+              </div>
+              <Clock className="h-12 w-12 text-blue-500 opacity-80" />
             </div>
-            <div className="bg-white rounded-xl shadow-md p-6 border-l-4 border-green-500 hover:shadow-lg transition-shadow">
-                <div className="flex items-center justify-between"><p className="text-3xl font-bold text-gray-800">{stats.thisWeek}h</p><Calendar className="h-12 w-12 text-green-500 opacity-80" /></div>
+          </div>
+          <div className="bg-white rounded-xl shadow-md p-6 border-l-4 border-green-500 hover:shadow-lg transition-shadow">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm text-gray-600 mb-1">This Week</p>
+                <p className="text-3xl font-bold text-gray-800">{stats.thisWeek}h</p>
+              </div>
+              <Calendar className="h-12 w-12 text-green-500 opacity-80" />
             </div>
-            <div className="bg-white rounded-xl shadow-md p-6 border-l-4 border-purple-500 hover:shadow-lg transition-shadow">
-                <div className="flex items-center justify-between"><p className="text-3xl font-bold text-gray-800">{stats.avgEngagement}%</p><TrendingUp className="h-12 w-12 text-purple-500 opacity-80" /></div>
+          </div>
+          <div className="bg-white rounded-xl shadow-md p-6 border-l-4 border-purple-500 hover:shadow-lg transition-shadow">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm text-gray-600 mb-1">Avg Engagement</p>
+                <p className="text-3xl font-bold text-gray-800">{stats.avgEngagement}%</p>
+              </div>
+              <TrendingUp className="h-12 w-12 text-purple-500 opacity-80" />
             </div>
-            <div className="bg-white rounded-xl shadow-md p-6 border-l-4 border-orange-500 hover:shadow-lg transition-shadow">
-                <div className="flex items-center justify-between"><p className="text-3xl font-bold text-gray-800">{stats.completedSessions}</p><Target className="h-12 w-12 text-orange-500 opacity-80" /></div>
+          </div>
+          <div className="bg-white rounded-xl shadow-md p-6 border-l-4 border-orange-500 hover:shadow-lg transition-shadow">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm text-gray-600 mb-1">Completed</p>
+                <p className="text-3xl font-bold text-gray-800">{stats.completedSessions}</p>
+              </div>
+              <Target className="h-12 w-12 text-orange-500 opacity-80" />
             </div>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
-            <button onClick={() => setShowJoinRoom(true)} className="bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 text-white rounded-xl shadow-lg p-6 flex items-center justify-between transition-all transform hover:scale-105"><div className="flex items-center space-x-3"><div className="bg-white bg-opacity-20 p-3 rounded-lg"><Plus className="h-6 w-6" /></div><span className="text-lg font-semibold">Join Room</span></div></button>
-            <button onClick={() => setShowStudyPlan(true)} className="bg-gradient-to-r from-green-600 to-green-700 hover:from-green-700 hover:to-green-800 text-white rounded-xl shadow-lg p-6 flex items-center justify-between transition-all transform hover:scale-105"><div className="flex items-center space-x-3"><div className="bg-white bg-opacity-20 p-3 rounded-lg"><Calendar className="h-6 w-6" /></div><span className="text-lg font-semibold">Study Plan</span></div></button>
-            <button onClick={() => setShowAnalytics(true)} className="bg-gradient-to-r from-purple-600 to-purple-700 hover:from-purple-700 hover:to-purple-800 text-white rounded-xl shadow-lg p-6 flex items-center justify-between transition-all transform hover:scale-105"><div className="flex items-center space-x-3"><div className="bg-white bg-opacity-20 p-3 rounded-lg"><TrendingUp className="h-6 w-6" /></div><span className="text-lg font-semibold">Analytics</span></div></button>
+          <button onClick={() => setShowJoinRoom(true)} className="bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 text-white rounded-xl shadow-lg p-6 flex items-center justify-between transition-all transform hover:scale-105">
+            <div className="flex items-center space-x-3">
+              <div className="bg-white bg-opacity-20 p-3 rounded-lg">
+                <Plus className="h-6 w-6" />
+              </div>
+              <span className="text-lg font-semibold">Join Room</span>
+            </div>
+          </button>
+          <button onClick={() => setShowStudyPlan(true)} className="bg-gradient-to-r from-green-600 to-green-700 hover:from-green-700 hover:to-green-800 text-white rounded-xl shadow-lg p-6 flex items-center justify-between transition-all transform hover:scale-105">
+            <div className="flex items-center space-x-3">
+              <div className="bg-white bg-opacity-20 p-3 rounded-lg">
+                <Calendar className="h-6 w-6" />
+              </div>
+              <span className="text-lg font-semibold">Study Plan</span>
+            </div>
+          </button>
+          <button onClick={() => setShowAnalytics(true)} className="bg-gradient-to-r from-purple-600 to-purple-700 hover:from-purple-700 hover:to-purple-800 text-white rounded-xl shadow-lg p-6 flex items-center justify-between transition-all transform hover:scale-105">
+            <div className="flex items-center space-x-3">
+              <div className="bg-white bg-opacity-20 p-3 rounded-lg">
+                <TrendingUp className="h-6 w-6" />
+              </div>
+              <span className="text-lg font-semibold">Analytics</span>
+            </div>
+          </button>
         </div>
 
+        {/* ✅ FIXED: My Classrooms with Teacher Names + PDF Status */}
         <div className="bg-white rounded-xl shadow-md p-6 mb-8">
-            <div className="flex items-center justify-between mb-6"><h2 className="text-2xl font-bold text-gray-800 flex items-center"><Users className="h-6 w-6 mr-2 text-blue-600" />My Classrooms</h2></div>
-            {filteredRooms.length > 0 ? (<div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">{filteredRooms.map(room => (<div key={room._id} className="bg-gray-50 rounded-xl p-5 border hover:shadow-lg transition-shadow flex flex-col justify-between"><div><div className="flex justify-between items-start"><h3 className="text-lg font-bold text-gray-800">{room.title}</h3><span className="text-xs font-semibold bg-blue-100 text-blue-700 px-2 py-1 rounded-full">{room.subject}</span></div><p className="text-sm text-gray-500 mt-1">Teacher: {room.teacher?.name || 'N/A'}</p><div className={`mt-3 flex items-center text-sm ${room.has_pdf || room.pdf_path ? 'text-green-600' : 'text-gray-500'}`}><Paperclip className="h-4 w-4 mr-2" /><span>{room.has_pdf || room.pdf_path ? 'Study material available' : 'No material yet'}</span></div></div><button onClick={() => handleStartRoomSession(room)} className="w-full mt-4 bg-blue-600 text-white px-4 py-2 rounded-lg font-semibold hover:bg-blue-700 transition-colors flex items-center justify-center space-x-2 disabled:bg-gray-400" disabled={!room.has_pdf && !room.pdf_path}><PlayCircle className="h-5 w-5" /><span>Start Session</span></button></div>))}</div>) : (<div className="text-center py-10"><p className="text-gray-500">{rooms.length === 0 ? "You haven't joined any classrooms yet." : "No rooms match your search or filter."}</p></div>)}
-        </div>
-
-        <div className="bg-white rounded-xl shadow-md p-6">
-          <h2 className="text-2xl font-bold text-gray-800 flex items-center mb-6"><Book className="h-6 w-6 mr-2 text-green-600" />My Study Routines</h2>
-          {routines.length > 0 ? (
-            <div className="space-y-4">
-              {routines.map((routine) => (
-                <div key={routine._id} className="bg-gray-50 border rounded-lg overflow-hidden">
-                  <div className="p-4 flex items-center justify-between cursor-pointer hover:bg-gray-100" onClick={() => toggleRoutine(routine._id)}>
-                    <div><h3 className="font-bold text-gray-800 text-lg">{routine.title}</h3><p className="text-sm text-gray-500">Total Duration: {formatDuration(routine.totalDuration)} | {routine.subjects.length} subject(s)</p></div>
-                    <div className="flex items-center space-x-4"><button onClick={(e) => { e.stopPropagation(); handleDeleteRoutine(routine._id); }} className="p-2 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-full"><Trash2 className="h-4 w-4" /></button>{expandedRoutine === routine._id ? <ChevronUp className="h-5 w-5 text-gray-600" /> : <ChevronDown className="h-5 w-5 text-gray-600" />}</div>
-                  </div>
-                  {expandedRoutine === routine._id && (
-                    <div className="bg-white p-4 border-t">
-                      <h4 className="font-semibold text-gray-700 mb-3">Subjects:</h4>
-                      <ul className="space-y-3">
-                        {routine.subjects.map((subject) => {
-                          const uploadKey = `${routine._id}-${subject.name}`;
-                          const isUploading = uploadingPDF[uploadKey];
-                          const hasPDF = subject.has_pdf || subject.pdf_path;
-                          return (
-                            // =======================================================================
-                            // ✅ THIS IS THE FINAL, CORRECTED CODE BLOCK
-                            // =======================================================================
-                            <li key={subject._id} className="flex items-center justify-between p-3 bg-gray-50 rounded-md">
-                                <div className="flex items-center">
-                                    <FileText className="h-5 w-5 text-indigo-500 mr-3" />
-                                    <div>
-                                        <p className="font-medium text-gray-800">{subject.name}</p>
-                                        <p className="text-xs text-gray-500">{formatDuration(subject.duration)}</p>
-                                    </div>
-                                </div>
-                                <div className="ml-auto flex items-center space-x-3">
-                                    {hasPDF && (
-                                        <span className="flex items-center text-sm text-green-600 font-medium">
-                                            <Check className="h-4 w-4 mr-1" /> PDF Attached
-                                        </span>
-                                    )}
-                                    <input
-                                        type="file"
-                                        id={uploadKey}
-                                        className="hidden"
-                                        onChange={(e) => handleSubjectPDFUpload(routine._id, subject.name, e.target.files[0])}
-                                        accept="application/pdf"
-                                        disabled={isUploading}
-                                    />
-                                    <label htmlFor={uploadKey} className={`flex items-center text-sm font-medium px-3 py-1.5 rounded-md cursor-pointer transition-colors ${
-                                        isUploading 
-                                        ? 'bg-gray-200 text-gray-500' 
-                                        : hasPDF 
-                                            ? 'bg-gray-200 text-gray-700 hover:bg-gray-300'
-                                            : 'bg-blue-100 text-blue-700 hover:bg-blue-200'
-                                    }`}>
-                                        {isUploading ? (
-                                        <>
-                                            <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-gray-500 mr-2"></div>
-                                            Uploading...
-                                        </>
-                                        ) : (
-                                        <>
-                                            <Upload className="h-4 w-4 mr-1" />
-                                            {hasPDF ? 'Replace PDF' : 'Upload PDF'}
-                                        </>
-                                        )}
-                                    </label>
-                                    <button
-                                        onClick={() => handleStartSelfStudy(routine, subject.name)}
-                                        disabled={!hasPDF || isUploading}
-                                        className="flex items-center text-sm font-semibold px-3 py-1.5 rounded-md bg-green-600 text-white hover:bg-green-700 disabled:bg-gray-300 disabled:cursor-not-allowed transition-colors"
-                                    >
-                                        <PlayCircle className="h-4 w-4 mr-1" /> Start
-                                    </button>
-                                </div>
-                            </li>
-                          );
-                        })}
-                      </ul>
+          <div className="flex items-center justify-between mb-6">
+            <h2 className="text-2xl font-bold text-gray-800 flex items-center">
+              <Users className="h-6 w-6 mr-2 text-blue-600" />
+              My Classrooms
+            </h2>
+          </div>
+          {filteredRooms.length > 0 ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              {filteredRooms.map(room => (
+                <div key={room._id} className="bg-gray-50 rounded-xl p-5 border hover:shadow-lg transition-shadow flex flex-col justify-between">
+                  <div>
+                    <div className="flex justify-between items-start mb-2">
+                      <h3 className="text-lg font-bold text-gray-800">{room.title}</h3>
+                      <span className="text-xs font-semibold bg-blue-100 text-blue-700 px-2 py-1 rounded-full">
+                        {room.subject}
+                      </span>
                     </div>
-                  )}
+                    
+                    {/* ✅ FIXED: Teacher Name Display */}
+                    <p className="text-sm text-gray-600 mt-2 flex items-center">
+                      <Users className="h-4 w-4 mr-1.5 text-gray-500" />
+                      Teacher: {
+                        room.teacher 
+                          ? (typeof room.teacher === 'object' && room.teacher !== null)
+                            ? (room.teacher.name || 'Not assigned')
+                            : room.teacher
+                          : 'Not assigned'
+                      }
+                    </p>
+                    
+                    {/* ✅ PDF Status Badge */}
+                    <div className="mt-3 flex items-center">
+                      {room.pdf_path || room.has_pdf ? (
+                        <span className="text-xs bg-green-100 text-green-700 px-2 py-1 rounded-full flex items-center">
+                          <Paperclip className="h-3 w-3 mr-1" />
+                          Study material available
+                        </span>
+                      ) : (
+                        <span className="text-xs bg-gray-100 text-gray-600 px-2 py-1 rounded-full">
+                          No materials yet
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  
+                  <button
+                    onClick={() => handleStartRoomSession(room)}
+                    className="mt-4 w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-3 rounded-lg transition-colors flex items-center justify-center space-x-2"
+                  >
+                    <PlayCircle className="h-5 w-5" />
+                    <span>Start Session</span>
+                  </button>
                 </div>
               ))}
             </div>
           ) : (
-            <div className="text-center py-10"><p className="text-gray-500">You haven't created any personal study routines yet.</p><button onClick={() => setShowStudyPlan(true)} className="mt-4 bg-green-600 text-white px-5 py-2 rounded-lg font-semibold hover:bg-green-700 transition-colors">Create a Plan</button></div>
+            <div className="text-center py-12 text-gray-500">
+              <Users className="h-16 w-16 mx-auto mb-4 text-gray-300" />
+              <p className="text-lg font-medium">No classrooms yet</p>
+              <p className="text-sm mt-2">Join a room using the code provided by your teacher</p>
+            </div>
+          )}
+        </div>
+
+        {/* ✅ FIXED: My Study Routines with PDF Status Badges */}
+        <div className="bg-white rounded-xl shadow-md p-6">
+          <div className="flex items-center justify-between mb-6">
+            <h2 className="text-2xl font-bold text-gray-800 flex items-center">
+              <Book className="h-6 w-6 mr-2 text-green-600" />
+              My Study Routines
+            </h2>
+          </div>
+          
+          {routines && routines.length > 0 ? (
+            <div className="space-y-4">
+              {routines.map(routine => {
+                const isExpanded = expandedRoutine === routine._id;
+                
+                // ✅ Calculate PDF status
+                const totalSubjects = routine.subjects?.length || 0;
+                const subjectsWithPDF = routine.subjects?.filter(s => 
+                  s.pdf_path || s.has_pdf || (s.pdfs && s.pdfs.length > 0)
+                ).length || 0;
+                const allPDFsUploaded = totalSubjects > 0 && subjectsWithPDF === totalSubjects;
+                
+                return (
+                  <div key={routine._id} className="bg-gray-50 rounded-xl border hover:shadow-md transition-shadow">
+                    {/* Routine Header */}
+                    <div 
+                      className="p-5 cursor-pointer"
+                      onClick={() => toggleRoutine(routine._id)}
+                    >
+                      <div className="flex items-center justify-between">
+                        <div className="flex-1">
+                          <div className="flex items-center space-x-3 mb-2">
+                            <h3 className="text-lg font-bold text-gray-800">{routine.title}</h3>
+                            
+                            {/* ✅ PDF Status Badge */}
+                            {totalSubjects > 0 && (
+                              <span className={`text-xs font-semibold px-2 py-1 rounded-full flex items-center ${
+                                allPDFsUploaded 
+                                  ? 'bg-green-100 text-green-700' 
+                                  : subjectsWithPDF > 0
+                                  ? 'bg-yellow-100 text-yellow-700'
+                                  : 'bg-gray-100 text-gray-600'
+                              }`}>
+                                <Paperclip className="h-3 w-3 mr-1" />
+                                {subjectsWithPDF}/{totalSubjects} PDFs
+                              </span>
+                            )}
+                          </div>
+                          
+                          <div className="flex items-center space-x-4 text-sm text-gray-600">
+                            <span className="flex items-center">
+                              <Clock className="h-4 w-4 mr-1" />
+                              {formatDuration(routine.duration)}
+                            </span>
+                            <span className="flex items-center">
+                              <Book className="h-4 w-4 mr-1" />
+                              {totalSubjects} subject{totalSubjects !== 1 ? 's' : ''}
+                            </span>
+                          </div>
+                        </div>
+                        
+                        <div className="flex items-center space-x-2">
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleDeleteRoutine(routine._id);
+                            }}
+                            className="p-2 hover:bg-red-100 rounded-lg text-red-600 transition-colors"
+                            title="Delete routine"
+                          >
+                            <Trash2 className="h-5 w-5" />
+                          </button>
+                          
+                          {isExpanded ? (
+                            <ChevronUp className="h-6 w-6 text-gray-400" />
+                          ) : (
+                            <ChevronDown className="h-6 w-6 text-gray-400" />
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Expanded Subjects View */}
+                    {isExpanded && routine.subjects && routine.subjects.length > 0 && (
+                      <div className="px-5 pb-5 space-y-3 border-t border-gray-200 pt-4">
+                        {routine.subjects.map((subject, idx) => {
+                          const uploadKey = `${routine._id}-${subject.name}`;
+                          const isUploading = uploadingPDF[uploadKey];
+                          const hasPDF = subject.pdf_path || subject.has_pdf || (subject.pdfs && subject.pdfs.length > 0);
+                          
+                          return (
+                            <div key={idx} className="bg-white rounded-lg p-4 border border-gray-200">
+                              <div className="flex items-center justify-between mb-3">
+                                <div className="flex items-center space-x-3 flex-1">
+                                  <h4 className="font-semibold text-gray-800">{subject.name}</h4>
+                                  
+                                  {/* ✅ Subject PDF Status Badge */}
+                                  {hasPDF ? (
+                                    <span className="text-xs bg-green-100 text-green-700 px-2 py-1 rounded-full flex items-center">
+                                      <Check className="h-3 w-3 mr-1" />
+                                      PDF Ready
+                                    </span>
+                                  ) : (
+                                    <span className="text-xs bg-gray-100 text-gray-600 px-2 py-1 rounded-full flex items-center">
+                                      <X className="h-3 w-3 mr-1" />
+                                      No PDF
+                                    </span>
+                                  )}
+                                </div>
+                                
+                                <span className="text-sm text-gray-600">
+                                  {formatDuration(subject.duration)}
+                                </span>
+                              </div>
+                              
+                              <div className="flex items-center space-x-2">
+                                {/* PDF Upload */}
+                                <label className="flex-1 cursor-pointer">
+                                  <input
+                                    type="file"
+                                    accept="application/pdf"
+                                    className="hidden"
+                                    onChange={(e) => {
+                                      if (e.target.files[0]) {
+                                        handleSubjectPDFUpload(routine._id, subject.name, e.target.files[0]);
+                                      }
+                                    }}
+                                    disabled={isUploading}
+                                  />
+                                  <div className={`flex items-center justify-center space-x-2 px-4 py-2 rounded-lg border-2 border-dashed transition-colors ${
+                                    isUploading
+                                      ? 'bg-gray-100 border-gray-300 cursor-not-allowed'
+                                      : hasPDF
+                                      ? 'bg-blue-50 border-blue-300 hover:bg-blue-100'
+                                      : 'bg-gray-50 border-gray-300 hover:bg-gray-100'
+                                  }`}>
+                                    {isUploading ? (
+                                      <>
+                                        <div className="animate-spin h-4 w-4 border-2 border-blue-600 border-t-transparent rounded-full"></div>
+                                        <span className="text-sm text-gray-600">Uploading...</span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Upload className="h-4 w-4 text-gray-600" />
+                                        <span className="text-sm text-gray-600">
+                                          {hasPDF ? 'Replace PDF' : 'Upload PDF'}
+                                        </span>
+                                      </>
+                                    )}
+                                  </div>
+                                </label>
+                                
+                                {/* Start Session Button */}
+                                <button
+                                  onClick={() => handleStartSelfStudy(routine, subject)}
+                                  disabled={!hasPDF}
+                                  className={`px-4 py-2 rounded-lg font-semibold transition-colors flex items-center space-x-2 ${
+                                    hasPDF
+                                      ? 'bg-green-600 hover:bg-green-700 text-white'
+                                      : 'bg-gray-300 text-gray-500 cursor-not-allowed'
+                                  }`}
+                                >
+                                  <PlayCircle className="h-4 w-4" />
+                                  <span>Start</span>
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="text-center py-12 text-gray-500">
+              <Book className="h-16 w-16 mx-auto mb-4 text-gray-300" />
+              <p className="text-lg font-medium">No study routines yet</p>
+              <p className="text-sm mt-2">Click "Study Plan" above to create your first routine</p>
+            </div>
           )}
         </div>
       </div>
-      {showJoinRoom && (<div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50"><div className="bg-white rounded-xl shadow-2xl p-8 w-full max-w-md m-4"><div className="flex justify-between items-center mb-4"><h3 className="text-2xl font-bold text-gray-800">Join a Classroom</h3><button onClick={() => setShowJoinRoom(false)} className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-full"><X className="h-5 w-5" /></button></div><p className="text-gray-600 mb-6">Enter the unique code provided by your teacher to join their classroom.</p><div className="space-y-4"><input type="text" placeholder="Enter room code" value={roomCode} onChange={(e) => setRoomCode(e.target.value)} className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent text-lg text-center tracking-widest" /><button onClick={handleJoinRoom} disabled={joiningRoom} className="w-full bg-blue-600 text-white px-4 py-3 rounded-lg font-semibold hover:bg-blue-700 transition-colors flex items-center justify-center disabled:bg-blue-400">{joiningRoom ? 'Joining...' : 'Join Room'}</button></div></div></div>)}
+
+      {/* Join Room Modal */}
+      {showJoinRoom && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+          <div className="bg-white rounded-2xl shadow-2xl p-8 max-w-md w-full mx-4">
+            <h2 className="text-2xl font-bold text-gray-800 mb-6">Join a Room</h2>
+            <input
+              type="text"
+              value={roomCode}
+              onChange={(e) => setRoomCode(e.target.value)}
+              placeholder="Enter room code"
+              className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent mb-4"
+            />
+            <div className="flex space-x-3">
+              <button
+                onClick={handleJoinRoom}
+                disabled={joiningRoom}
+                className="flex-1 bg-blue-600 hover:bg-blue-700 text-white font-semibold py-3 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {joiningRoom ? 'Joining...' : 'Join Room'}
+              </button>
+              <button
+                onClick={() => {
+                  setShowJoinRoom(false);
+                  setRoomCode('');
+                }}
+                className="flex-1 bg-gray-200 hover:bg-gray-300 text-gray-800 font-semibold py-3 rounded-lg transition-colors"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
