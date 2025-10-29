@@ -155,7 +155,7 @@ const TeacherDashboard = () => {
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-purple-50 to-indigo-100">
-      {/* ✅ NEW: Header with User Profile */}
+      {/* ✅ Header with User Profile */}
       <header className="bg-white shadow-md sticky top-0 z-10">
         <div className="max-w-7xl mx-auto px-6 py-4 flex items-center justify-between">
           {/* Logo Section */}
@@ -291,7 +291,7 @@ const TeacherDashboard = () => {
             {rooms.map(room => (
               <div 
                 key={room._id} 
-                className="bg-white rounded-2xl shadow-lg hover:shadow-xl transition-all border-2 border-gray-100 overflow-hidden"
+                className="bg-white rounded-2xl shadow-lg hover:shadow-xl transition-all border-2 border-gray-100 overflow-hidden flex flex-col"
               >
                 {/* Room Header */}
                 <div className="bg-gradient-to-r from-purple-500 to-indigo-500 p-5 text-white">
@@ -310,7 +310,7 @@ const TeacherDashboard = () => {
                 </div>
 
                 {/* Room Info */}
-                <div className="p-5">
+                <div className="p-5 flex-grow flex flex-col">
                   <div className="space-y-3 mb-4">
                     <div className="flex items-center justify-between text-sm">
                       <span className="text-gray-600">Room Code:</span>
@@ -322,16 +322,25 @@ const TeacherDashboard = () => {
                         {room.allowed_students?.length || 0}/{room.max_students || 20}
                       </span>
                     </div>
-                    {room.has_pdf && ( 
-                      <div className="flex items-center gap-2 text-xs bg-yellow-50 text-yellow-700 px-3 py-2 rounded-lg">
-                        <Upload className="w-4 h-4" />
-                        <span className="font-medium truncate">{room.pdf_name || 'PDF uploaded'}</span>
-                      </div>
-                    )}
+                    
+                    {/* ✅ PDF Status Indicator */}
+                    <div className="flex items-center justify-between text-sm">
+                      <span className="text-gray-600">PDF Status:</span>
+                      {room.has_pdf ? (
+                        <span className="font-semibold text-green-700 bg-green-100 px-2 py-1 rounded-md flex items-center gap-1.5 text-xs">
+                          <Upload className="w-3.5 h-3.5" />
+                          Uploaded
+                        </span>
+                      ) : (
+                        <span className="font-semibold text-gray-600 bg-gray-100 px-2 py-1 rounded-md flex items-center gap-1.5 text-xs">
+                          Not Uploaded
+                        </span>
+                      )}
+                    </div>
                   </div>
 
                   {/* Action Buttons */}
-                  <div className="space-y-2">
+                  <div className="space-y-2 mt-auto">
                     <button
                       onClick={() => handleMonitor(room)}
                       className="w-full px-4 py-2.5 bg-gradient-to-r from-green-500 to-emerald-500 text-white rounded-xl font-semibold hover:shadow-md transition-all flex items-center justify-center gap-2"
@@ -348,12 +357,18 @@ const TeacherDashboard = () => {
                         <UserPlus className="w-4 h-4" />
                         Add Student
                       </button>
+                      
+                      {/* ✅ Dynamic Upload/Manage Button */}
                       <button
                         onClick={() => handleUploadPdf(room)}
-                        className="px-3 py-2 bg-purple-50 text-purple-700 rounded-lg font-medium hover:bg-purple-100 transition-all flex items-center justify-center gap-1.5 text-sm"
+                        className={`px-3 py-2 rounded-lg font-medium transition-all flex items-center justify-center gap-1.5 text-sm ${
+                          room.has_pdf
+                            ? 'bg-green-50 text-green-700 hover:bg-green-100'
+                            : 'bg-purple-50 text-purple-700 hover:bg-purple-100'
+                        }`}
                       >
                         <Upload className="w-4 h-4" />
-                        Upload PDF
+                        {room.has_pdf ? 'Manage PDF' : 'Upload PDF'}
                       </button>
                     </div>
 

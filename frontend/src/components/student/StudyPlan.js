@@ -1,6 +1,6 @@
 // ============================================================================
 // FILE: frontend/src/components/student/StudyPlan.js
-// ✅ COMPLETE AND FIXED VERSION with path normalization and error handling
+// ✅ COMPLETE AND FIXED VERSION with validation and error handling
 // ============================================================================
 
 import React, { useState } from 'react';
@@ -25,46 +25,36 @@ import { routinesAPI } from '../../services/api';
 // PATH NORMALIZATION UTILITY
 // ============================================================================
 
-/**
- * Normalizes a file path to ensure it starts with /uploads/
- * Handles both absolute paths and relative paths
- */
 const normalizePath = (path) => {
   if (!path) return null;
-  
-  // If path already starts with /uploads/, return as-is
-  if (path.startsWith('/uploads/')) {
-    return path;
-  }
-  
-  // If path contains /uploads/, extract from that point
+  if (path.startsWith('/uploads/')) return path;
   if (path.includes('/uploads/')) {
     const uploadsIndex = path.indexOf('/uploads/');
     return path.substring(uploadsIndex);
   }
-  
-  // If path is just a filename, prepend /uploads/routines/
-  if (!path.includes('/')) {
-    return `/uploads/routines/${path}`;
-  }
-  
+  if (!path.includes('/')) return `/uploads/routines/${path}`;
   return path;
 };
 
 const StudyPlan = ({ routines = [], onBack, onRoutineCreated, onStartSession }) => {
-  // ✅ Safety check for undefined routines
   const safeRoutines = Array.isArray(routines) ? routines : [];
   
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [editingRoutine, setEditingRoutine] = useState(null);
+  
+  // Get tomorrow's date as default end date
+  const tomorrow = new Date();
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  
   const [formData, setFormData] = useState({
     title: '',
     type: 'weekly',
     startDate: new Date().toISOString().split('T')[0],
-    endDate: '',
-    subjects: [{ name: '', targetHours: 0, pdf: null, pdfName: '' }],
+    endDate: tomorrow.toISOString().split('T')[0],
+    subjects: [{ name: '', targetHours: 1, pdf: null, pdfName: '' }],
     studyTimeSlots: [{ day: 'Monday', startTime: '09:00', endTime: '11:00' }]
   });
+  
   const [selectedRoutine, setSelectedRoutine] = useState(null);
   const [selectedSubject, setSelectedSubject] = useState(null);
   const [uploadedPDFs, setUploadedPDFs] = useState([]);
@@ -113,7 +103,7 @@ const StudyPlan = ({ routines = [], onBack, onRoutineCreated, onStartSession }) 
   const addSubject = () => {
     setFormData({
       ...formData,
-      subjects: [...formData.subjects, { name: '', targetHours: 0, pdf: null, pdfName: '' }]
+      subjects: [...formData.subjects, { name: '', targetHours: 1, pdf: null, pdfName: '' }]
     });
   };
 
@@ -134,32 +124,77 @@ const StudyPlan = ({ routines = [], onBack, onRoutineCreated, onStartSession }) 
     setFormData({ ...formData, studyTimeSlots: newSlots });
   };
 
-  // ✅ FIXED: Submit handler with path normalization
   const handleSubmit = async (e) => {
     e.preventDefault();
     setIsSubmitting(true);
     console.log('🚀 Submitting routine form...');
+    console.log('📋 Current formData:', formData);
 
     try {
+      // Validate required fields
+      if (!formData.title || !formData.title.trim()) {
+        alert('Please enter a routine title');
+        setIsSubmitting(false);
+        return;
+      }
+
+      if (!formData.startDate) {
+        alert('Please select a start date');
+        setIsSubmitting(false);
+        return;
+      }
+
+      if (!formData.endDate) {
+        alert('Please select an end date');
+        setIsSubmitting(false);
+        return;
+      }
+
+      // Validate at least one valid subject
+      const validSubjects = formData.subjects.filter(s => {
+        const hasName = s.name && s.name.trim().length > 0;
+        const hasValidHours = s.targetHours && parseFloat(s.targetHours) > 0;
+        console.log(`Subject validation: ${s.name} - hasName: ${hasName}, hasValidHours: ${hasValidHours}, targetHours: ${s.targetHours}`);
+        return hasName && hasValidHours;
+      });
+
+      console.log(`✅ Valid subjects count: ${validSubjects.length}/${formData.subjects.length}`);
+
+      if (validSubjects.length === 0) {
+        alert('Please add at least one subject with a name and target hours greater than 0');
+        setIsSubmitting(false);
+        return;
+      }
+
+      // Validate dates
+      const startDate = new Date(formData.startDate);
+      const endDate = new Date(formData.endDate);
+      if (endDate <= startDate) {
+        alert('End date must be after start date');
+        setIsSubmitting(false);
+        return;
+      }
+
       const firstTimeSlot = formData.studyTimeSlots[0] || { startTime: '09:00', endTime: '17:00' };
       
       const backendData = {
-        title: formData.title,
-        type: formData.type,
-        start_date: formData.startDate,
-        end_date: formData.endDate,
-        subjects: formData.subjects.map(s => ({
-          name: s.name,
-          target_hours: parseFloat(s.targetHours) || 0
-        })),
-        times: {
-          start: firstTimeSlot.startTime,
-          end: firstTimeSlot.endTime
-        },
-        days_of_week: formData.studyTimeSlots.map(slot => slot.day.toLowerCase())
-      };
+  title: formData.title.trim(),
+  type: formData.type || 'weekly',
+  start_date: new Date(formData.startDate),   // ✅ cast to Date
+  end_date: new Date(formData.endDate),       // ✅ cast to Date
+  subjects: validSubjects.map(s => ({
+    name: s.name.trim(),
+    target_hours: Number(s.targetHours)       // ✅ correct key name
+  })),
+  times: {
+    start: firstTimeSlot.startTime || '09:00',
+    end: firstTimeSlot.endTime || '17:00'
+  },
+  days_of_week: formData.studyTimeSlots.map(slot => slot.day?.toLowerCase() || 'monday')
+};
 
-      console.log('📤 Transformed data for backend:', backendData);
+
+      console.log('📤 Transformed data for backend:', JSON.stringify(backendData, null, 2));
 
       let routineId;
       if (editingRoutine) {
@@ -203,7 +238,7 @@ const StudyPlan = ({ routines = [], onBack, onRoutineCreated, onStartSession }) 
       console.error('❌ Error saving routine:', error);
       console.log('📥 Error response:', error.response?.data);
       const errorMessage = error.response?.data?.message || error.message || 'Failed to save routine';
-      alert(`Error: ${errorMessage}`); // ✅ Fixed alert syntax
+      alert('Error: ' + errorMessage);
     } finally {
       setIsSubmitting(false);
     }
@@ -245,7 +280,7 @@ const StudyPlan = ({ routines = [], onBack, onRoutineCreated, onStartSession }) 
       endDate: routine.end_date ? routine.end_date.split('T')[0] : '',
       subjects: (routine.subjects || []).map(s => ({
         name: s.name,
-        targetHours: s.target_hours || 0,
+        targetHours: s.target_hours || 1,
         pdf: null,
         pdfName: s.pdf_name || ''
       })),
@@ -256,17 +291,19 @@ const StudyPlan = ({ routines = [], onBack, onRoutineCreated, onStartSession }) 
   };
 
   const resetForm = () => {
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    
     setFormData({
       title: '',
       type: 'weekly',
       startDate: new Date().toISOString().split('T')[0],
-      endDate: '',
-      subjects: [{ name: '', targetHours: 0, pdf: null, pdfName: '' }],
+      endDate: tomorrow.toISOString().split('T')[0],
+      subjects: [{ name: '', targetHours: 1, pdf: null, pdfName: '' }],
       studyTimeSlots: [{ day: 'Monday', startTime: '09:00', endTime: '11:00' }]
     });
   };
 
-  // ✅ FIXED: File upload with path normalization
   const handleFileUpload = async (e) => {
     const files = Array.from(e.target.files);
     if (files.length > 3) {
@@ -282,7 +319,6 @@ const StudyPlan = ({ routines = [], onBack, onRoutineCreated, onStartSession }) 
       const response = await routinesAPI.uploadPDFs(uploadFormData);
       console.log('✅ PDFs uploaded:', response.data);
       
-      // ✅ Normalize paths before saving
       const normalizedFiles = response.data.files.map(file => ({
         ...file,
         path: normalizePath(file.path),
@@ -296,7 +332,6 @@ const StudyPlan = ({ routines = [], onBack, onRoutineCreated, onStartSession }) 
     }
   };
 
-  // ✅ FIXED: Start session with path normalization and proper validation
   const handleStartSession = () => {
     console.log('🚀 Starting session with:', { 
       selectedSubject, 
@@ -304,20 +339,17 @@ const StudyPlan = ({ routines = [], onBack, onRoutineCreated, onStartSession }) 
       routine: selectedRoutine?.title 
     });
 
-    // Validate subject selection
     if (!selectedSubject) {
       alert('Please select a subject');
       return;
     }
 
-    // Check if subject has any PDF attached
     const subjectHasPDF = selectedSubject.pdf_path || 
                           selectedSubject.pdf_name || 
                           selectedSubject.pdf_url;
     
     const userUploadedPDFs = uploadedPDFs.length > 0;
 
-    // ✅ Require at least one PDF source
     if (!subjectHasPDF && !userUploadedPDFs) {
       alert(`Please upload a PDF for "${selectedSubject.name}" before starting the session.`);
       console.warn('⚠️ No PDF available for subject:', selectedSubject.name);
@@ -330,14 +362,12 @@ const StudyPlan = ({ routines = [], onBack, onRoutineCreated, onStartSession }) 
       subjectPDFPath: selectedSubject.pdf_path
     });
 
-    // Normalize uploaded PDF paths
     const normalizedPDFs = uploadedPDFs.map(pdf => ({
       ...pdf,
       path: normalizePath(pdf.path),
       url: normalizePath(pdf.url || pdf.path)
     }));
 
-    // Also normalize the subject's PDF path if it exists
     const sessionData = {
       ...selectedSubject,
       pdfs: normalizedPDFs,
@@ -349,7 +379,6 @@ const StudyPlan = ({ routines = [], onBack, onRoutineCreated, onStartSession }) 
     onStartSession(selectedRoutine, sessionData);
   };
 
-  // ✅ Error state if routines is null/undefined
   if (routines === undefined || routines === null) {
     return (
       <div className="min-h-screen bg-gradient-to-br from-green-50 to-emerald-100 p-8">
@@ -461,6 +490,7 @@ const StudyPlan = ({ routines = [], onBack, onRoutineCreated, onStartSession }) 
                     value={formData.endDate}
                     onChange={handleInputChange}
                     required
+                    min={formData.startDate}
                     className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent"
                   />
                 </div>
@@ -496,10 +526,10 @@ const StudyPlan = ({ routines = [], onBack, onRoutineCreated, onStartSession }) 
                         />
                         <input
                           type="number"
-                          value={subject.targetHours || 0}
-                          onChange={(e) => handleSubjectChange(index, 'targetHours', parseFloat(e.target.value) || 0)}
+                          value={subject.targetHours}
+                          onChange={(e) => handleSubjectChange(index, 'targetHours', parseFloat(e.target.value) || 1)}
                           placeholder="Hours"
-                          min="0"
+                          min="0.5"
                           step="0.5"
                           required
                           className="w-32 px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent"

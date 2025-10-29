@@ -1,3 +1,4 @@
+// backend/models/Room.js
 import mongoose from 'mongoose';
 
 // Notification sub-schema
@@ -46,11 +47,9 @@ const roomSchema = new mongoose.Schema({
     max: 50
   },
 
-  // ======================== NEW FIELDS ========================
   subject: { type: String, trim: true, maxlength: 100, default: 'General' },
   start_time: { type: Date },
   end_time: { type: Date },
-  // =============================================================
 
   pdf_path: { 
     type: String,
@@ -78,7 +77,12 @@ const roomSchema = new mongoose.Schema({
     auto_end_sessions: { type: Boolean, default: false },
     session_timeout: { type: Number, default: 120 }
   }
-}, { timestamps: true });
+}, { 
+  timestamps: true,
+  // ✅ CRITICAL FIX: Enable virtuals in JSON/Object conversions
+  toJSON: { virtuals: true },
+  toObject: { virtuals: true }
+});
 
 // ======================== INDEXES ========================
 roomSchema.index({ teacher_id: 1, is_active: 1, createdAt: -1 });

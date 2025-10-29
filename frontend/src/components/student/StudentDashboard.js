@@ -323,8 +323,9 @@ const StudentDashboard = () => {
         document_id: room._id, 
         document_path: documentPath
       };
-      const response = await sessionsAPI.createSession(sessionData);
-      
+      // This is the correct line that will fix the error
+      const response = await sessionsAPI.startSession(sessionData);
+
       if (!response.data.success) throw new Error(response.data.message || 'Failed to create session');
       
       const session = response.data.session;
@@ -387,7 +388,8 @@ const StudentDashboard = () => {
         document_path: documentPath 
       };
       
-      const response = await sessionsAPI.createSession(sessionData);
+      // CORRECT
+      const response = await sessionsAPI.startSession(sessionData); 
       
       if (!response.data.success) {
         throw new Error(response.data.message || 'Failed to create session');
@@ -668,10 +670,10 @@ const StudentDashboard = () => {
                     <p className="text-sm text-gray-600 mt-2 flex items-center">
                       <Users className="h-4 w-4 mr-1.5 text-gray-500" />
                       Teacher: {
-                        room.teacher 
-                          ? (typeof room.teacher === 'object' && room.teacher !== null)
-                            ? (room.teacher.name || 'Not assigned')
-                            : room.teacher
+                        room.teacher_id 
+                          ? (typeof room.teacher_id === 'object' && room.teacher_id !== null)
+                            ? (room.teacher_id.name || 'Not assigned')
+                            : room.teacher_id
                           : 'Not assigned'
                       }
                     </p>

@@ -63,7 +63,7 @@ const AnalyticsDashboard = () => {
         healthRes,
         productivityRes
       ] = await Promise.all([
-        axios.get(`${API_URL}/api/analytics/dashboard?period=${period}`, config),
+        axios.get(`${API_URL}/api/analytics/analytics?period=${period}`, config),
         axios.get(`${API_URL}/api/analytics/trends?period=${period}&granularity=daily`, config),
         axios.get(`${API_URL}/api/analytics/study-patterns?period=${period}`, config),
         axios.get(`${API_URL}/api/analytics/engagement-analysis?period=${period}`, config),

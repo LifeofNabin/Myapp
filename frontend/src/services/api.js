@@ -1,14 +1,19 @@
-// ============================================================================
-// FILE: frontend/src/services/api.js - UPDATED WITH SUBJECT PDF UPLOAD
-// ============================================================================
+// FILE: frontend/src/services/api.js
+// ✅ FINAL, UNIFIED VERSION: All duplicate and conflicting code has been removed.
+// This is the single, correct source for all API calls.
 
 import axios from 'axios';
 
+// Create a single, configured axios instance to be used everywhere
 const api = axios.create({
-  baseURL: process.env.REACT_APP_API_URL,
+  baseURL: process.env.REACT_APP_API_URL || 'http://localhost:5000/api',
   headers: { 'Content-Type': 'application/json' },
+  withCredentials: true,
 });
 
+// --- Interceptors for Logging and Token Refresh ---
+
+// 1. Request Interceptor: Injects token and logs outgoing requests
 api.interceptors.request.use(
   (config) => {
     console.log('📤 API Request:', {
@@ -16,15 +21,18 @@ api.interceptors.request.use(
       url: config.url,
     });
     const token = localStorage.getItem('token');
-    if (token) config.headers.Authorization = `Bearer ${token}`;
+    if (token) {
+      config.headers.Authorization = `Bearer ${token}`;
+    }
     return config;
   },
   (error) => {
-    console.error('📤 Request Error:', error);
+    console.error('❌ Request Error:', error);
     return Promise.reject(error);
   }
 );
 
+// 2. Response Interceptor: Handles token refresh logic and logs responses
 api.interceptors.response.use(
   (response) => {
     console.log('📥 API Response:', {
@@ -53,14 +61,18 @@ api.interceptors.response.use(
           return api(originalRequest);
         }
       } catch (refreshError) {
+        // If refresh fails, log out the user
         localStorage.removeItem('token');
         localStorage.removeItem('refreshToken');
-        window.location.href = '/login';
+        window.location.href = '/login'; // Redirect to login page
       }
     }
     return Promise.reject(error);
   }
 );
+
+
+// --- API Service Definitions ---
 
 export const authAPI = {
   register: (data) => api.post('/auth/register', data),
@@ -91,15 +103,12 @@ export const routinesAPI = {
   create: (data) => api.post('/routines', data),
   update: (id, data) => api.put(`/routines/${id}`, data),
   delete: (id) => api.delete(`/routines/${id}`),
+  uploadPDF: (routineId, formData) => api.post(`/routines/${routineId}/upload`, formData, { headers: { 'Content-Type': 'multipart/form-data' } }),
   uploadPDFs: (formData) => api.post('/routines/upload-pdfs', formData, { headers: { 'Content-Type': 'multipart/form-data' } }),
-  // ✅ NEW: Upload PDF for specific subject in routine
-  uploadSubjectPDF: (routineId, formData) => api.post(`/routines/${routineId}/upload-subject-pdf`, formData, {
-    headers: { 'Content-Type': 'multipart/form-data' }
-  }),
+  uploadSubjectPDF: (routineId, formData) => api.post(`/routines/${routineId}/upload-subject-pdf`, formData, { headers: { 'Content-Type': 'multipart/form-data' } }),
 };
 
 export const sessionsAPI = {
-  createSession: (data) => api.post('/sessions', data),
   startSession: (data) => api.post('/sessions', data),
   endSession: (sessionId) => api.patch(`/sessions/${sessionId}/end`),
   getById: (sessionId) => api.get(`/sessions/${sessionId}`),
@@ -108,29 +117,10 @@ export const sessionsAPI = {
 };
 
 export const interactionsAPI = {
-  // ✅ Save single interaction - returns the created interaction with ID
-  saveInteraction: async (sessionId, type, data) => {
-    const response = await api.post(`/interactions/${sessionId}`, { type, data });
-    return response.data; // Returns { success: true, _id: "...", interaction: {...} }
-  },
-  
+  saveInteraction: (sessionId, type, data) => api.post(`/interactions/${sessionId}`, { type, data }),
   saveBatch: (sessionId, interactions) => api.post(`/interactions/${sessionId}/batch`, { interactions }),
-  
-  // ✅ FIXED: Backend now returns array directly, not nested
-  getInteractionsBySession: async (sessionId) => {
-    const response = await api.get(`/interactions/${sessionId}`);
-    return response.data; // Returns array directly: [{ type: 'highlight', data: {...} }, ...]
-  },
-  
-  // Alias for compatibility
-  getBySession: (sessionId) => api.get(`/interactions/${sessionId}`),
-  
+  getInteractionsBySession: (sessionId) => api.get(`/interactions/${sessionId}`),
   getOverallAnalytics: () => api.get('/interactions/analytics/overall'),
-  getAnalytics: (sessionId) => api.get(`/interactions/${sessionId}/analytics`),
-  getHighlights: (sessionId) => api.get(`/interactions/${sessionId}/highlights`),
-  shareReport: (data) => api.post('/interactions/share-report', data),
-  
-  // ✅ NEW: Delete interaction (for removing highlights)
   deleteInteraction: (interactionId) => api.delete(`/interactions/${interactionId}`),
 };
 
@@ -139,4 +129,29 @@ export const aiAPI = {
   getSummary: (data) => api.post('/ai/summary', data),
 };
 
+export const analyticsAPI = {
+  getOverallAnalytics: (params = {}) => api.get('/analytics/analytics', { params }),
+  getTrends: (params = {}) => {
+    if (typeof params === 'string') params = { period: params };
+    return api.get('/analytics/trends', { params });
+  },
+  getStudyPatterns: (params = {}) => {
+    if (typeof params === 'string') params = { period: params };
+    return api.get('/analytics/study-patterns', { params });
+  },
+  getEngagementAnalysis: (params = {}) => {
+    if (typeof params === 'string') params = { period: params };
+    return api.get('/analytics/engagement-analysis', { params });
+  },
+  getHealthReport: (params = {}) => {
+    if (typeof params === 'string') params = { period: params };
+    return api.get('/analytics/health-report', { params });
+  },
+  getProductivityScore: (params = {}) => {
+    if (typeof params === 'string') params = { period: params };
+    return api.get('/analytics/productivity-score', { params });
+  },
+};
+
+// Default export the configured api instance
 export default api;
