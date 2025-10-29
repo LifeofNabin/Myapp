@@ -34,7 +34,7 @@ const httpServer = createServer(app);
 // ======================= CORS =======================
 const corsOptions = {
   origin: process.env.FRONTEND_URL || 'http://localhost:3000',
-  methods: ['GET','POST','PUT','DELETE','OPTIONS'],
+  methods: ['GET','POST','PUT','PATCH','DELETE','OPTIONS'],  // ✅ Added PATCH
   credentials: true,
   allowedHeaders: ['Content-Type', 'Authorization'],
 };

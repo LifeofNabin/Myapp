@@ -94,9 +94,7 @@ router.post('/', authenticateToken, async (req, res) => {
 router.get('/:sessionId', authenticateToken, async (req, res) => {
   try {
     // Add validation for the session ID format
-    if (!mongoose.Types.ObjectId.isValid(req.params.sessionId)) {
-        return res.status(400).json({ success: false, message: 'Invalid session ID format' });
-    }
+    
 
     const session = await Session.findById(req.params.sessionId)
       .populate('student_id', 'name email')
@@ -166,16 +164,10 @@ router.patch('/:sessionId/end', authenticateToken, async (req, res) => {
   try {
     const { sessionId } = req.params;
 
-    // Validate the ID before using it to prevent crashes
-    if (!mongoose.Types.ObjectId.isValid(sessionId)) {
-      console.log('⚠️ Attempted to end a session with an invalid ID:', sessionId);
-      return res.status(400).json({
-        success: false,
-        message: 'Invalid session ID format.'
-      });
-    }
-
-    const session = await Session.findById(sessionId);
+    // ✅ REMOVED: MongoDB ObjectID validation (we use UUIDs, not ObjectIDs)
+    
+    // Find session by _id (works with UUIDs)
+    const session = await Session.findOne({ _id: sessionId });
     
     if (!session) {
       return res.status(404).json({ 

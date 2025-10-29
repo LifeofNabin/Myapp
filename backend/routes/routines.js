@@ -1,6 +1,5 @@
 // FILE PATH: backend/routes/routines.js
-// ✅ UPDATED: Added a new route for subject-specific PDF uploads.
-
+// ✅ COMPLETE VERSION: Added bulk PDF upload route WITHOUT changing existing routes
 import express from 'express';
 import Routine from '../models/Routine.js';
 import Session from '../models/Session.js';
@@ -12,7 +11,7 @@ import fs from 'fs/promises';
 const router = express.Router();
 
 // -----------------------------------------------------------
-// MULTER CONFIGURATION for PDF uploads
+// MULTER CONFIGURATION for PDF uploads (existing - for rooms)
 // -----------------------------------------------------------
 const storage = multer.diskStorage({
   destination: async (req, file, cb) => {
@@ -41,9 +40,104 @@ const upload = multer({
   },
 });
 
+// -----------------------------------------------------------
+// ✅ NEW: MULTER CONFIGURATION FOR ROUTINE BULK UPLOADS
+// -----------------------------------------------------------
+const routineStorage = multer.diskStorage({
+  destination: async (req, file, cb) => {
+    // ✅ Separate folder for routine PDFs
+    const uploadPath = path.resolve(process.cwd(), 'uploads', 'routines');
+    await fs.mkdir(uploadPath, { recursive: true });
+    cb(null, uploadPath);
+  },
+  filename: (req, file, cb) => {
+    const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
+    const extension = path.extname(file.originalname);
+    const uniqueName = `routine-${uniqueSuffix}${extension}`;
+    cb(null, uniqueName);
+  },
+});
+
+const routineUpload = multer({
+  storage: routineStorage,
+  limits: { fileSize: 10 * 1024 * 1024 }, // 10MB limit
+  fileFilter: (req, file, cb) => {
+    if (file.mimetype === 'application/pdf') {
+      cb(null, true);
+    } else {
+      cb(new Error('Only PDF files are allowed'), false);
+    }
+  },
+});
 
 // =======================================================================
-// ✅ NEW ROUTE: UPLOAD PDF FOR A SPECIFIC SUBJECT
+// ✅ NEW ROUTE: BULK UPLOAD PDFs FOR STUDY MATERIALS
+// =======================================================================
+/**
+ * @route   POST /api/routines/upload-pdfs
+ * @desc    Upload multiple PDFs for study materials (max 3 files)
+ * @access  Private (Student)
+ * @note    This is for bulk uploads when creating/editing routines
+ */
+router.post(
+  '/upload-pdfs',
+  authenticateToken,
+  requireRole('student'),
+  routineUpload.array('pdfs', 3), // ✅ Use separate multer config
+  async (req, res, next) => {
+    try {
+      console.log('📤 Uploading routine PDFs:', req.files?.length || 0);
+
+      if (!req.files || req.files.length === 0) {
+        return res.status(400).json({ 
+          success: false,
+          message: 'No files uploaded' 
+        });
+      }
+
+      // ✅ Return normalized paths (relative, not absolute)
+      const files = req.files.map(file => ({
+        filename: file.filename,
+        originalName: file.originalname,
+        path: `/uploads/routines/${file.filename}`, // ✅ Relative path for frontend
+        url: `/uploads/routines/${file.filename}`,  // ✅ Relative path for frontend
+        size: file.size
+      }));
+
+      console.log('✅ Routine PDFs uploaded successfully:', files.length);
+      console.log('📄 Files:', files.map(f => f.filename).join(', '));
+
+      res.json({ 
+        success: true, 
+        files,
+        message: `${files.length} PDF(s) uploaded successfully`
+      });
+
+    } catch (error) {
+      console.error('❌ Error uploading routine PDFs:', error);
+      
+      // Clean up uploaded files if error occurs
+      if (req.files) {
+        for (const file of req.files) {
+          try {
+            await fs.unlink(file.path);
+          } catch (unlinkError) {
+            console.error('Failed to clean up file:', unlinkError);
+          }
+        }
+      }
+      
+      res.status(500).json({ 
+        success: false,
+        message: 'Failed to upload PDFs',
+        error: error.message 
+      });
+    }
+  }
+);
+
+// =======================================================================
+// ✅ EXISTING ROUTE: UPLOAD PDF FOR A SPECIFIC SUBJECT
 // =======================================================================
 /**
  * @route   POST /api/routines/:id/upload-subject-pdf
@@ -63,6 +157,7 @@ router.post(
       if (!req.file) {
         return res.status(400).json({ success: false, message: 'No PDF file was uploaded.' });
       }
+
       if (!subject_name) {
         // If no subject name is provided, clean up the uploaded file
         await fs.unlink(req.file.path);
@@ -81,7 +176,6 @@ router.post(
       }
 
       const subject = routine.subjects.find(s => s.name === subject_name);
-
       if (!subject) {
         // If subject isn't found, clean up the uploaded file
         await fs.unlink(req.file.path);
@@ -103,7 +197,6 @@ router.post(
       // Update subject with new PDF info
       subject.pdf_path = `/uploads/pdfs/${req.file.filename}`; // Create a URL-friendly path
       subject.has_pdf = true;
-
       await routine.save();
 
       res.status(200).json({
@@ -125,7 +218,6 @@ router.post(
     }
   }
 );
-
 
 // -----------------------------------------------------------
 // EXISTING ROUTES (Unchanged)
@@ -154,20 +246,21 @@ router.get('/', authenticateToken, requireRole('student'), async (req, res, next
  * @access  Private (Student)
  */
 router.get('/:id', authenticateToken, requireRole('student'), async (req, res, next) => {
-    try {
-        const routine = await Routine.findOne({
-            _id: req.params.id,
-            student_id: req.user.id,
-        });
+  try {
+    const routine = await Routine.findOne({
+      _id: req.params.id,
+      student_id: req.user.id,
+    });
 
-        if (!routine) {
-            return res.status(404).json({ success: false, message: 'Routine not found' });
-        }
-        res.json({ success: true, routine });
-    } catch (error) {
-        console.error('Error fetching routine:', error);
-        next(error);
+    if (!routine) {
+      return res.status(404).json({ success: false, message: 'Routine not found' });
     }
+
+    res.json({ success: true, routine });
+  } catch (error) {
+    console.error('Error fetching routine:', error);
+    next(error);
+  }
 });
 
 /**
@@ -198,7 +291,6 @@ router.post('/', authenticateToken, requireRole('student'), async (req, res, nex
   }
 });
 
-
 /**
  * @route   PUT /api/routines/:id
  * @desc    Update routine
@@ -215,6 +307,7 @@ router.put('/:id', authenticateToken, requireRole('student'), async (req, res, n
     if (!routine) {
       return res.status(404).json({ success: false, message: 'Routine not found' });
     }
+
     res.json({ success: true, message: 'Routine updated successfully', routine });
   } catch (error) {
     console.error('Error updating routine:', error);
@@ -237,24 +330,26 @@ router.delete('/:id', authenticateToken, requireRole('student'), async (req, res
     if (!routine) {
       return res.status(404).json({ success: false, message: 'Routine not found' });
     }
-    
+
     // Clean up all associated PDFs (both routine-level and subject-level)
     const filesToDelete = [];
+
     if (routine.pdf_path) {
-        filesToDelete.push(routine.pdf_path);
+      filesToDelete.push(routine.pdf_path);
     }
+
     routine.subjects.forEach(subject => {
-        if (subject.pdf_path) {
-            filesToDelete.push(subject.pdf_path);
-        }
+      if (subject.pdf_path) {
+        filesToDelete.push(subject.pdf_path);
+      }
     });
 
     for (const filePath of filesToDelete) {
-        try {
-            await fs.unlink(filePath);
-        } catch (err) {
-            console.log(`File not found or already deleted: ${filePath}`);
-        }
+      try {
+        await fs.unlink(filePath);
+      } catch (err) {
+        console.log(`File not found or already deleted: ${filePath}`);
+      }
     }
 
     res.json({ success: true, message: 'Routine and associated files deleted successfully' });
@@ -263,9 +358,5 @@ router.delete('/:id', authenticateToken, requireRole('student'), async (req, res
     next(error);
   }
 });
-
-
-// ... (Keep all other existing routes for subjects, completion, etc., if they exist)
-
 
 export default router;

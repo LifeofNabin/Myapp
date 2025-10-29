@@ -43,7 +43,7 @@ router.post('/', authenticateToken, requireRole('teacher'), [
             const filename = `${room._id || Date.now()}_${pdf.name}`;
             const filepath = path.join(uploadDir, filename);
             await pdf.mv(filepath);
-            room.pdf_path = filepath;
+            room.pdf_path = `/uploads/pdfs/${filename}`;  ;
             room.pdf_name = pdf.name;
             room.pdf_uploaded_at = new Date();
         }
@@ -214,7 +214,7 @@ router.post('/:id/pdf/upload', authenticateToken, requireRole('teacher'), async 
         if (room.pdf_path) {
             try { await fs.unlink(room.pdf_path); } catch (error) { console.error('Error deleting old PDF:', error); }
         }
-        room.pdf_path = filepath;
+        room.pdf_path = `/uploads/pdfs/${filename}`;;
         room.pdf_name = pdf.name;
         room.pdf_uploaded_at = new Date();
         await room.save();

@@ -1,5 +1,7 @@
+// ============================================================================
 // FILE: frontend/src/components/student/StudyPlan.js
-// ✅ COMPLETE AND FIXED VERSION with error handling
+// ✅ COMPLETE AND FIXED VERSION with path normalization and error handling
+// ============================================================================
 
 import React, { useState } from 'react';
 import {
@@ -18,6 +20,36 @@ import {
   AlertCircle
 } from 'lucide-react';
 import { routinesAPI } from '../../services/api';
+
+// ============================================================================
+// PATH NORMALIZATION UTILITY
+// ============================================================================
+
+/**
+ * Normalizes a file path to ensure it starts with /uploads/
+ * Handles both absolute paths and relative paths
+ */
+const normalizePath = (path) => {
+  if (!path) return null;
+  
+  // If path already starts with /uploads/, return as-is
+  if (path.startsWith('/uploads/')) {
+    return path;
+  }
+  
+  // If path contains /uploads/, extract from that point
+  if (path.includes('/uploads/')) {
+    const uploadsIndex = path.indexOf('/uploads/');
+    return path.substring(uploadsIndex);
+  }
+  
+  // If path is just a filename, prepend /uploads/routines/
+  if (!path.includes('/')) {
+    return `/uploads/routines/${path}`;
+  }
+  
+  return path;
+};
 
 const StudyPlan = ({ routines = [], onBack, onRoutineCreated, onStartSession }) => {
   // ✅ Safety check for undefined routines
@@ -102,12 +134,12 @@ const StudyPlan = ({ routines = [], onBack, onRoutineCreated, onStartSession }) 
     setFormData({ ...formData, studyTimeSlots: newSlots });
   };
 
+  // ✅ FIXED: Submit handler with path normalization
   const handleSubmit = async (e) => {
     e.preventDefault();
     setIsSubmitting(true);
-    
     console.log('🚀 Submitting routine form...');
-    
+
     try {
       const firstTimeSlot = formData.studyTimeSlots[0] || { startTime: '09:00', endTime: '17:00' };
       
@@ -126,11 +158,10 @@ const StudyPlan = ({ routines = [], onBack, onRoutineCreated, onStartSession }) 
         },
         days_of_week: formData.studyTimeSlots.map(slot => slot.day.toLowerCase())
       };
-      
+
       console.log('📤 Transformed data for backend:', backendData);
-      
+
       let routineId;
-      
       if (editingRoutine) {
         console.log('✏️ Updating routine:', editingRoutine._id);
         const response = await routinesAPI.update(editingRoutine._id, backendData);
@@ -142,19 +173,17 @@ const StudyPlan = ({ routines = [], onBack, onRoutineCreated, onStartSession }) 
         console.log('✅ Create response:', response.data);
         routineId = response.data.routine._id;
       }
-      
+
       // Upload PDFs for subjects that have them
       const subjectsWithPDFs = formData.subjects.filter(s => s.pdf);
       if (subjectsWithPDFs.length > 0 && routineId) {
         console.log(`📎 Uploading ${subjectsWithPDFs.length} PDFs...`);
-        
         for (let i = 0; i < formData.subjects.length; i++) {
           const subject = formData.subjects[i];
           if (subject.pdf) {
             try {
               const pdfFormData = new FormData();
               pdfFormData.append('pdf', subject.pdf);
-              
               await routinesAPI.uploadPDF(routineId, pdfFormData);
               console.log(`✅ Uploaded PDF for ${subject.name}`);
             } catch (pdfError) {
@@ -163,18 +192,18 @@ const StudyPlan = ({ routines = [], onBack, onRoutineCreated, onStartSession }) 
           }
         }
       }
-      
+
       setShowCreateForm(false);
       setEditingRoutine(null);
       resetForm();
       onRoutineCreated();
       alert('Routine saved successfully!');
+
     } catch (error) {
       console.error('❌ Error saving routine:', error);
       console.log('📥 Error response:', error.response?.data);
-      
       const errorMessage = error.response?.data?.message || error.message || 'Failed to save routine';
-      alert(`Error: ${errorMessage}`);
+      alert(`Error: ${errorMessage}`); // ✅ Fixed alert syntax
     } finally {
       setIsSubmitting(false);
     }
@@ -182,7 +211,7 @@ const StudyPlan = ({ routines = [], onBack, onRoutineCreated, onStartSession }) 
 
   const handleDelete = async (routineId) => {
     if (!window.confirm('Are you sure you want to delete this routine?')) return;
-    
+
     try {
       console.log('🗑️ Deleting routine:', routineId);
       await routinesAPI.delete(routineId);
@@ -208,7 +237,7 @@ const StudyPlan = ({ routines = [], onBack, onRoutineCreated, onStartSession }) 
           endTime: timesData.end || '17:00'
         }))
       : [{ day: 'Monday', startTime: timesData.start || '09:00', endTime: timesData.end || '17:00' }];
-    
+
     setFormData({
       title: routine.title,
       type: routine.type,
@@ -222,6 +251,7 @@ const StudyPlan = ({ routines = [], onBack, onRoutineCreated, onStartSession }) 
       })),
       studyTimeSlots: studyTimeSlots
     });
+    
     setShowCreateForm(true);
   };
 
@@ -236,6 +266,7 @@ const StudyPlan = ({ routines = [], onBack, onRoutineCreated, onStartSession }) 
     });
   };
 
+  // ✅ FIXED: File upload with path normalization
   const handleFileUpload = async (e) => {
     const files = Array.from(e.target.files);
     if (files.length > 3) {
@@ -250,19 +281,72 @@ const StudyPlan = ({ routines = [], onBack, onRoutineCreated, onStartSession }) 
       console.log('📤 Uploading PDFs...');
       const response = await routinesAPI.uploadPDFs(uploadFormData);
       console.log('✅ PDFs uploaded:', response.data);
-      setUploadedPDFs(response.data.files);
+      
+      // ✅ Normalize paths before saving
+      const normalizedFiles = response.data.files.map(file => ({
+        ...file,
+        path: normalizePath(file.path),
+        url: normalizePath(file.url || file.path)
+      }));
+      
+      setUploadedPDFs(normalizedFiles);
     } catch (error) {
       console.error('❌ Error uploading PDFs:', error);
       alert('Failed to upload PDFs');
     }
   };
 
+  // ✅ FIXED: Start session with path normalization and proper validation
   const handleStartSession = () => {
+    console.log('🚀 Starting session with:', { 
+      selectedSubject, 
+      uploadedPDFsCount: uploadedPDFs.length,
+      routine: selectedRoutine?.title 
+    });
+
+    // Validate subject selection
     if (!selectedSubject) {
       alert('Please select a subject');
       return;
     }
-    onStartSession(selectedRoutine, { ...selectedSubject, pdfs: uploadedPDFs });
+
+    // Check if subject has any PDF attached
+    const subjectHasPDF = selectedSubject.pdf_path || 
+                          selectedSubject.pdf_name || 
+                          selectedSubject.pdf_url;
+    
+    const userUploadedPDFs = uploadedPDFs.length > 0;
+
+    // ✅ Require at least one PDF source
+    if (!subjectHasPDF && !userUploadedPDFs) {
+      alert(`Please upload a PDF for "${selectedSubject.name}" before starting the session.`);
+      console.warn('⚠️ No PDF available for subject:', selectedSubject.name);
+      return;
+    }
+
+    console.log('✅ PDF validation passed:', {
+      subjectHasPDF,
+      userUploadedPDFs,
+      subjectPDFPath: selectedSubject.pdf_path
+    });
+
+    // Normalize uploaded PDF paths
+    const normalizedPDFs = uploadedPDFs.map(pdf => ({
+      ...pdf,
+      path: normalizePath(pdf.path),
+      url: normalizePath(pdf.url || pdf.path)
+    }));
+
+    // Also normalize the subject's PDF path if it exists
+    const sessionData = {
+      ...selectedSubject,
+      pdfs: normalizedPDFs,
+      pdf_path: selectedSubject.pdf_path ? normalizePath(selectedSubject.pdf_path) : null,
+      pdf_url: selectedSubject.pdf_url ? normalizePath(selectedSubject.pdf_url) : null
+    };
+
+    console.log('📤 Starting session with data:', sessionData);
+    onStartSession(selectedRoutine, sessionData);
   };
 
   // ✅ Error state if routines is null/undefined
@@ -397,6 +481,7 @@ const StudyPlan = ({ routines = [], onBack, onRoutineCreated, onStartSession }) 
                     Add Subject
                   </button>
                 </div>
+
                 <div className="space-y-4">
                   {formData.subjects.map((subject, index) => (
                     <div key={index} className="border border-gray-200 rounded-lg p-4 bg-gray-50">
@@ -430,7 +515,7 @@ const StudyPlan = ({ routines = [], onBack, onRoutineCreated, onStartSession }) 
                           </button>
                         )}
                       </div>
-                      
+
                       {/* PDF Upload */}
                       <div className="mt-2">
                         {!subject.pdf && !subject.pdfName ? (
@@ -489,6 +574,7 @@ const StudyPlan = ({ routines = [], onBack, onRoutineCreated, onStartSession }) 
                     Add Slot
                   </button>
                 </div>
+
                 <div className="space-y-3">
                   {formData.studyTimeSlots.map((slot, index) => (
                     <div key={index} className="flex items-center space-x-3">

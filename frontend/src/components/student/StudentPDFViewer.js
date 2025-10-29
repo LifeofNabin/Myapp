@@ -1,4 +1,4 @@
-// ✅ ENHANCED: Persistent highlights with delete functionality and corrected PDF loading
+// ✅ FIXED: Close button now properly exits summary without auto-starting new session
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Document, Page, pdfjs } from 'react-pdf';
 import axios from 'axios';
@@ -51,6 +51,7 @@ const StudentPDFViewer = ({ session, onEndSession }) => {
   const pageStartTimeRef = useRef(new Date());
   const timerRef = useRef(null);
   const viewerRef = useRef(null);
+  const sessionEndedRef = useRef(false); // ✅ Track if session already ended
 
   // ✅ CORRECTED: New loadPDF function that uses documentPath from session
   const loadPDF = useCallback(() => {
@@ -59,8 +60,15 @@ const StudentPDFViewer = ({ session, onEndSession }) => {
     try {
       // Priority 1: Use documentPath if provided (new unified approach)
       if (session?.documentPath) {
-        const documentPath = session.documentPath;
-        console.log('Using documentPath:', documentPath);
+        let documentPath = session.documentPath;
+        console.log('Original documentPath:', documentPath);
+        
+        // ✅ Normalize path - extract from /uploads/ onwards
+        if (documentPath.includes('/uploads/')) {
+          const uploadsIndex = documentPath.indexOf('/uploads/');
+          documentPath = documentPath.substring(uploadsIndex);
+          console.log('Normalized documentPath:', documentPath);
+        }
         
         // Remove '/api' from REACT_APP_API_URL to get base server URL
         const serverBaseUrl = process.env.REACT_APP_API_URL.replace('/api', '');
@@ -223,6 +231,9 @@ const StudentPDFViewer = ({ session, onEndSession }) => {
     }
 
     return () => {
+      // ✅ Prevent cleanup from running multiple times
+      if (sessionEndedRef.current) return;
+      
       // Cleanup
       if (socketRef.current) {
         socketRef.current.disconnect();
@@ -233,7 +244,7 @@ const StudentPDFViewer = ({ session, onEndSession }) => {
         timerRef.current = null;
       }
 
-      // If component unmounts and summary not shown, end session gracefully
+      // End session on unmount only if not already ended
       if (session?.sessionId && !showSummary) {
         handleEndSession(false);
       }
@@ -412,8 +423,24 @@ const StudentPDFViewer = ({ session, onEndSession }) => {
     });
   };
 
+  // ---------- FIXED handleEndSession ----------
   const handleEndSession = async (shouldShowSummary = true) => {
+    // ✅ FIXED: Prevent double-ending
+    if (sessionEndedRef.current) {
+      console.log('ℹ️ Session already ended, skipping...');
+      
+      // ✅ If we're supposed to show summary but it's already ended, just show it
+      if (shouldShowSummary && !showSummary) {
+        setShowSummary(true);
+      } else if (!shouldShowSummary) {
+        onEndSession();
+      }
+      return; // ← IMPORTANT: Make sure this return exists!
+    }
+
     try {
+      sessionEndedRef.current = true; // Mark as ended
+
       const timeOnPage = Math.floor((new Date() - pageStartTimeRef.current) / 1000);
       if (timeOnPage > 0) {
         sendInteraction('page_change', {
@@ -433,8 +460,17 @@ const StudentPDFViewer = ({ session, onEndSession }) => {
 
       console.log(`Sending end session for ID: ${session?.sessionId}`);
       if (session?.sessionId) {
-        await sessionsAPI.endSession(session.sessionId);
-        console.log('✅ Backend session ended successfully.');
+        try {
+          await sessionsAPI.endSession(session.sessionId);
+          console.log('✅ Backend session ended successfully.');
+        } catch (error) {
+          // ✅ Handle "already ended" gracefully
+          if (error.response?.data?.message === 'Session is already ended') {
+            console.log('ℹ️ Session was already ended on server.');
+          } else {
+            throw error; // Re-throw other errors
+          }
+        }
       }
 
       if (shouldShowSummary) {
@@ -460,6 +496,7 @@ const StudentPDFViewer = ({ session, onEndSession }) => {
       onEndSession();
     }
   };
+  // ---------- end handleEndSession ----------
 
   const downloadHighlights = () => {
     const content = highlights.map((h, i) =>
@@ -507,6 +544,12 @@ const StudentPDFViewer = ({ session, onEndSession }) => {
     return Math.round((uniquePages / numPages) * 100);
   };
 
+  // ✅ FIXED: Close button handler - just close summary and go to dashboard
+  const handleCloseSummary = () => {
+    setShowSummary(false);
+    onEndSession(); // Navigate to dashboard
+  };
+
   if (pdfError) {
     return (
       <div className="h-screen bg-gray-900 flex items-center justify-center">
@@ -533,7 +576,7 @@ const StudentPDFViewer = ({ session, onEndSession }) => {
             <div className="flex items-center justify-between mb-8">
               <h2 className="text-3xl font-bold text-gray-800">Session Summary</h2>
               <button
-                onClick={onEndSession}
+                onClick={handleCloseSummary}
                 className="p-2 hover:bg-gray-100 rounded-full"
               >
                 <X className="h-6 w-6 text-gray-600" />
@@ -551,7 +594,7 @@ const StudentPDFViewer = ({ session, onEndSession }) => {
                 </div>
               </div>
 
-              <div className="bg-gradient-to-br from-green-50 to-green-100 rounded-xl p-6">
+              <div className="bg-gradient-to-br from-green-50 to-green-100 rounded-xl p-6"> 
                 <div className="flex items-center justify-between">
                   <div>
                     <p className="text-sm text-green-700">Highlights</p>
@@ -643,7 +686,7 @@ const StudentPDFViewer = ({ session, onEndSession }) => {
                 </button>
               )}
               <button
-                onClick={onEndSession}
+                onClick={handleCloseSummary}
                 className="flex-1 bg-gray-600 hover:bg-gray-700 text-white py-3 rounded-lg transition-colors"
               >
                 Close

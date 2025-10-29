@@ -296,76 +296,150 @@ const StudentDashboard = () => {
   };
 
   const handleStartRoomSession = async (room) => {
-    if (!room.pdf_path && !room.has_pdf) {
-      alert('This room has no study materials yet. Please contact your teacher.');
-      return;
-    }
-    
-    const resumableSessionId = resumableSession?.session?._id;
-    if (resumableSessionId) {
-      try {
-        await sessionsAPI.endSession(resumableSessionId);
-        setResumableSession(null);
-      } catch (error) { console.error('❌ Error ending previous session:', error); }
-    }
-    
+  if (!room.pdf_path && !room.has_pdf) {
+    alert('This room has no study materials yet. Please contact your teacher.');
+    return;
+  }
+  
+  const resumableSessionId = resumableSession?.session?._id;
+  if (resumableSessionId) {
     try {
-      const sessionData = { room_id: room._id, document_id: room._id, document_path: room.pdf_path };
-      const response = await sessionsAPI.createSession(sessionData);
-      
-      if (!response.data.success) throw new Error(response.data.message || 'Failed to create session');
-      
-      const session = response.data.session;
-      setActiveSession({ type: 'room', room, sessionId: session._id, session: session, documentPath: room.pdf_path });
-    } catch (error) {
-      console.error('❌ Error starting session:', error);
-      alert(`Failed to start session: ${error.response?.data?.message || error.message || 'Unknown error'}`);
-    }
-  };
-
-  const handleStartSelfStudy = async (routine, subject) => {
-    const subjectData = routine.subjects?.find(s => s.name === subject);
-    if (!subjectData?.pdf_path && !subjectData?.has_pdf) {
-      alert(`Please upload a PDF for ${subject} before starting the session.`);
-      return;
-    }
-
-    const resumableSessionId = resumableSession?.session?._id;
-    if (resumableSessionId) {
-      try {
-        await sessionsAPI.endSession(resumableSessionId);
-        setResumableSession(null);
-      } catch (error) { console.error('❌ Error ending previous session:', error); }
+      await sessionsAPI.endSession(resumableSessionId);
+      setResumableSession(null);
+    } catch (error) { console.error('❌ Error ending previous session:', error); }
+  }
+  
+  try {
+    // ✅ Normalize the document path
+    let documentPath = room.pdf_path;
+    if (documentPath && documentPath.includes('/uploads/')) {
+      const uploadsIndex = documentPath.indexOf('/uploads/');
+      documentPath = documentPath.substring(uploadsIndex);
     }
     
-    try {
-      const documentPath = subjectData.pdf_path;
-      const sessionData = { document_id: routine._id, document_path: documentPath };
-      const response = await sessionsAPI.createSession(sessionData);
-      
-      if (!response.data.success) throw new Error(response.data.message || 'Failed to create session');
-      
-      const session = response.data.session;
-      setActiveSession({ type: 'self-study', routine, subject, sessionId: session._id, session: session, documentPath: documentPath });
-    } catch (error) {
-      console.error('❌ Error starting self-study session:', error);
-      alert(`Failed to start session: ${error.response?.data?.message || error.message}`);
-    }
-  };
+    const sessionData = { 
+      room_id: room._id, 
+      document_id: room._id, 
+      document_path: documentPath  // ← Use normalized path
+    };
+    const response = await sessionsAPI.createSession(sessionData);
+    
+    if (!response.data.success) throw new Error(response.data.message || 'Failed to create session');
+    
+    const session = response.data.session;
+    setActiveSession({ 
+      type: 'room', 
+      room, 
+      sessionId: session._id, 
+      session: session, 
+      documentPath: documentPath  // ← Use normalized path here too
+    });
+  } catch (error) {
+    console.error('❌ Error starting session:', error);
+    alert(`Failed to start session: ${error.response?.data?.message || error.message || 'Unknown error'}`);
+  }
+};
 
-  const handleEndSession = async () => {
-    const sessionId = activeSession?.session?._id; 
-    if (sessionId) {
-      try {
-        await sessionsAPI.endSession(sessionId);
-      } catch (error) {
-        console.error('❌ Error ending session:', error);
-        alert('Session ended but there was an error updating the server.');
+  const handleStartSelfStudy = async (routine, subjectOrData) => {
+  // ✅ Handle both string (subject name) and object (subject data)
+  const subjectName = typeof subjectOrData === 'string' 
+    ? subjectOrData 
+    : subjectOrData.name;
+  
+  const subjectData = typeof subjectOrData === 'object' && subjectOrData.name
+    ? subjectOrData
+    : routine.subjects?.find(s => s.name === subjectName);
+
+  console.log('🚀 Starting self-study:', {
+    routine: routine.title,
+    subjectName,
+    subjectData,
+    hasPDF: subjectData?.pdf_path || subjectData?.has_pdf
+  });
+
+  // ✅ Check for PDF with better validation
+  if (!subjectData?.pdf_path && !subjectData?.has_pdf && !subjectData?.pdfs?.length) {
+    alert(`Please upload a PDF for "${subjectName}" before starting the session.`);
+    console.warn('⚠️ No PDF available for subject:', subjectName);
+    return;
+  }
+
+  const resumableSessionId = resumableSession?.session?._id;
+  if (resumableSessionId) {
+    try {
+      await sessionsAPI.endSession(resumableSessionId);
+      setResumableSession(null);
+    } catch (error) { 
+      console.error('❌ Error ending previous session:', error); 
+    }
+  }
+  
+  try {
+    // ✅ Use normalized path from subject data
+    let documentPath = subjectData.pdf_path || subjectData.pdf_url;
+    
+    // If StudyPlan uploaded PDFs, use the first one
+    if (subjectData.pdfs && subjectData.pdfs.length > 0) {
+      documentPath = subjectData.pdfs[0].path || subjectData.pdfs[0].url;
+    }
+
+    console.log('📄 Using document path:', documentPath);
+
+    const sessionData = { 
+      document_id: routine._id, 
+      document_path: documentPath 
+    };
+    
+    const response = await sessionsAPI.createSession(sessionData);
+    
+    if (!response.data.success) {
+      throw new Error(response.data.message || 'Failed to create session');
+    }
+    
+    const session = response.data.session;
+    setActiveSession({ 
+      type: 'self-study', 
+      routine, 
+      subject: subjectName,  // ✅ Always store as string
+      sessionId: session._id, 
+      session: session, 
+      documentPath: documentPath 
+    });
+
+    console.log('✅ Self-study session started successfully');
+  } catch (error) {
+    console.error('❌ Error starting self-study session:', error);
+    alert(`Failed to start session: ${error.response?.data?.message || error.message}`);
+  }
+};
+
+
+const handleEndSession = async () => {
+  const sessionId = activeSession?.session?._id; 
+  if (sessionId) {
+    try {
+      const response = await sessionsAPI.endSession(sessionId);
+      console.log('✅ Session ended successfully:', response.data);
+    } catch (error) {
+      console.error('❌ Error ending session:', error);
+      console.error('❌ Error details:', error.response?.data);
+      console.error('❌ Error message:', error.message);
+      
+      // ✅ If session is already ended, that's fine - don't show error
+      if (error.response?.data?.message === 'Session is already ended') {
+        console.log('ℹ️ Session was already ended, continuing...');
+      } else {
+        // Only alert for real errors
+        alert(`Failed to end session: ${error.response?.data?.message || error.message}`);
+        return; // Don't clear session if there's a real error
       }
     }
-    setActiveSession(null);
-    setResumableSession(null);
-  };
+  }
+  
+  // Clear session state
+  setActiveSession(null);
+  setResumableSession(null);
+};
 
   const handleMetricsUpdate = (newMetrics) => {
     setCurrentMetrics(prev => ({ ...prev, ...newMetrics }));
