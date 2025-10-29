@@ -276,12 +276,21 @@ router.post('/', authenticateToken, requireRole('student'), async (req, res, nex
       return res.status(400).json({ message: 'Title and at least one subject are required.' });
     }
 
-    const newRoutine = new Routine({
-      student_id: req.user.id,
-      title,
-      subjects: subjects.map(s => ({ name: s.name, duration: s.duration })),
-      totalDuration
-    });
+   const newRoutine = new Routine({
+  student_id: req.user.id,
+  title,
+  type: req.body.type,
+  start_date: req.body.start_date,
+  end_date: req.body.end_date,
+  subjects: subjects.map(s => ({
+    name: s.name,
+    target_hours: s.target_hours
+  })),
+  times: req.body.times,
+  days_of_week: req.body.days_of_week,
+  totalDuration: req.body.totalDuration
+});
+
 
     const savedRoutine = await newRoutine.save();
     res.status(201).json({ success: true, routine: savedRoutine });

@@ -1,11 +1,10 @@
 /**
  * FILE PATH: backend/server.js
- * ✅ CORRECTED: Removed express-fileupload to resolve middleware conflict with multer.
+ * ✅ CORRECTED: Added the analytics router to resolve "Route not found" errors.
  */
 import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
-// import fileUpload from 'express-fileupload'; // ❌ REMOVED: This line was causing a conflict.
 import { createServer } from 'http';
 import helmet from 'helmet';
 
@@ -23,6 +22,7 @@ import routinesRoutes from './routes/routines.js';
 import sessionsRoutes from './routes/sessions.js';
 import interactionsRoutes from './routes/interactions.js';
 import aiRoutes from './routes/ai.js';
+import analyticsRoutes from './routes/analytics.js'; // ⭐️ 1. IMPORT the analytics router
 
 // Socket.IO Import
 import initializeSocketIO from './socket/index.js';
@@ -34,7 +34,7 @@ const httpServer = createServer(app);
 // ======================= CORS =======================
 const corsOptions = {
   origin: process.env.FRONTEND_URL || 'http://localhost:3000',
-  methods: ['GET','POST','PUT','PATCH','DELETE','OPTIONS'],  // ✅ Added PATCH
+  methods: ['GET','POST','PUT','PATCH','DELETE','OPTIONS'],
   credentials: true,
   allowedHeaders: ['Content-Type', 'Authorization'],
 };
@@ -48,16 +48,6 @@ app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
-/*
-// ❌ REMOVED: This entire block was conflicting with the 'multer' package
-// used in your routes. Only one file upload handler should be used.
-app.use(fileUpload({
-  limits: { fileSize: parseInt(process.env.MAX_FILE_SIZE) || 10 * 1024 * 1024 },
-  abortOnLimit: true,
-  createParentPath: true,
-}));
-*/
-
 // ======================= PASSPORT =======================
 app.use(passport.initialize());
 
@@ -65,7 +55,7 @@ app.use(passport.initialize());
 connectDB();
 app.use('/uploads', express.static('uploads'));
 // ======================= SOCKET.IO SETUP =======================
-const io = initializeSocketIO(httpServer, app); 
+const io = initializeSocketIO(httpServer, app);
 console.log('✅ Socket.IO server initialized.');
 
 
@@ -76,6 +66,7 @@ app.use('/api/routines', routinesRoutes);
 app.use('/api/sessions', sessionsRoutes);
 app.use('/api/interactions', interactionsRoutes);
 app.use('/api/ai', aiRoutes);
+app.use('/api/analytics', analyticsRoutes); // ⭐️ 2. MOUNT the router at the correct base path
 
 // ======================= HEALTH CHECK & ROOT =======================
 app.get('/health', (req,res) => res.json({ status:'ok' }));
