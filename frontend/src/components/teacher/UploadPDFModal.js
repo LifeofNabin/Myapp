@@ -46,15 +46,25 @@ const UploadPDFModal = ({ room, onClose, onPDFUploaded }) => {
 
     try {
       const formData = new FormData();
+      
+      // Backend expects 'pdf' field name (from req.files.pdf)
       formData.append('pdf', file);
-
-      // Call your API to upload PDF
-      const response = await roomsAPI.uploadPDF(room._id, formData, {
-        onUploadProgress: (progressEvent) => {
-          const percentCompleted = Math.round((progressEvent.loaded * 100) / progressEvent.total);
-          setUploadProgress(percentCompleted);
-        },
+      
+      // Debug: Log what we're sending
+      console.log('📤 Uploading file:', {
+        fileName: file.name,
+        fileSize: file.size,
+        fileType: file.type,
+        roomId: room._id
       });
+      
+      // Log FormData contents
+      for (let pair of formData.entries()) {
+        console.log('FormData entry:', pair[0], pair[1]);
+      }
+
+      // ✅ FIXED: Removed the third parameter that was causing the issue
+      const response = await roomsAPI.uploadPDF(room._id, formData);
 
       setSuccess(true);
       
@@ -68,7 +78,17 @@ const UploadPDFModal = ({ room, onClose, onPDFUploaded }) => {
         onClose();
       }, 2000);
     } catch (err) {
-      setError(err.response?.data?.message || 'Failed to upload PDF. Please try again.');
+      console.error('Upload error:', err);
+      console.error('Error response:', err.response?.data);
+      console.error('Error status:', err.response?.status);
+      
+      // More detailed error message
+      const errorMessage = err.response?.data?.message 
+        || err.response?.data?.error 
+        || err.message 
+        || 'Failed to upload PDF. Please try again.';
+      
+      setError(`Upload failed: ${errorMessage}`);
       setUploadProgress(0);
     } finally {
       setLoading(false);
@@ -79,7 +99,8 @@ const UploadPDFModal = ({ room, onClose, onPDFUploaded }) => {
     setFile(null);
     setError('');
     setUploadProgress(0);
-    document.getElementById('pdf-upload-input').value = '';
+    const input = document.getElementById('pdf-upload-input');
+    if (input) input.value = '';
   };
 
   return (
@@ -139,18 +160,13 @@ const UploadPDFModal = ({ room, onClose, onPDFUploaded }) => {
                 <p className="text-xs text-gray-500 mb-3">
                   {(file.size / 1024).toFixed(2)} KB
                 </p>
-                {loading && uploadProgress > 0 && (
-                  <div className="w-full bg-gray-200 rounded-full h-2 mb-2">
-                    <div 
-                      className="bg-purple-600 h-2 rounded-full transition-all duration-300"
-                      style={{ width: `${uploadProgress}%` }}
-                    />
-                  </div>
-                )}
                 {loading && (
-                  <p className="text-xs text-purple-600 font-medium">
-                    Uploading... {uploadProgress}%
-                  </p>
+                  <div className="flex items-center justify-center gap-2">
+                    <div className="w-5 h-5 border-3 border-purple-600 border-t-transparent rounded-full animate-spin" />
+                    <p className="text-xs text-purple-600 font-medium">
+                      Uploading...
+                    </p>
+                  </div>
                 )}
               </div>
             ) : (
@@ -186,7 +202,7 @@ const UploadPDFModal = ({ room, onClose, onPDFUploaded }) => {
           {room.has_pdf && (
             <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-3">
               <p className="text-sm text-yellow-800">
-                <span className="font-semibold">Current PDF:</span> {room.pdf_name}
+                <span className="font-semibold">⚠ Current PDF:</span> {room.pdf_name || 'Existing file'}
               </p>
               <p className="text-xs text-yellow-700 mt-1">
                 Uploading a new file will replace the existing one.

@@ -1,5 +1,5 @@
 // FILE: frontend/src/services/api.js
-// ✅ UPDATED VERSION: Added Teacher Monitoring & Achievements endpoints
+// ✅ UPDATED VERSION: Fixed PDF upload for express-fileupload
 
 import axios from 'axios';
 
@@ -60,10 +60,9 @@ api.interceptors.response.use(
           return api(originalRequest);
         }
       } catch (refreshError) {
-        // If refresh fails, log out the user
         localStorage.removeItem('token');
         localStorage.removeItem('refreshToken');
-        window.location.href = '/login'; // Redirect to login page
+        window.location.href = '/login';
       }
     }
     return Promise.reject(error);
@@ -88,7 +87,23 @@ export const roomsAPI = {
   update: (id, data) => api.put(`/rooms/${id}`, data),
   delete: (id) => api.delete(`/rooms/${id}`),
   joinRoom: (code) => api.post('/rooms/join', { code }),
-  uploadPDF: (roomId, formData) => api.post(`/rooms/${roomId}/pdf/upload`, formData, { headers: { 'Content-Type': 'multipart/form-data' } }),
+  
+  // ✅ FIXED: Remove Content-Type header - let axios set it automatically with boundary
+  uploadPDF: (roomId, formData) => {
+    return api.post(`/rooms/${roomId}/pdf/upload`, formData, {
+      headers: {
+        'Content-Type': 'multipart/form-data',
+      },
+      transformRequest: [
+        (data, headers) => {
+          // Let browser set Content-Type with boundary
+          delete headers['Content-Type'];
+          return data;
+        }
+      ],
+    });
+  },
+  
   addStudent: (roomId, email) => api.post(`/rooms/${roomId}/add-student`, { studentEmail: email }),
   removeStudent: (roomId, studentId) => api.post(`/rooms/${roomId}/remove-student`, { studentId }),
   getStudents: (roomId) => api.get(`/rooms/${roomId}/students`),

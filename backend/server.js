@@ -1,12 +1,13 @@
 /**
  * FILE PATH: backend/server.js
- * ✅ CORRECTED: Added the analytics router to resolve "Route not found" errors.
+ * ✅ FIXED: Added express-fileupload middleware for PDF uploads
  */
 import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
 import { createServer } from 'http';
 import helmet from 'helmet';
+import fileUpload from 'express-fileupload'; // ✅ ADDED: Import file upload middleware
 
 // Config imports
 import { connectDB } from './config/database.js';
@@ -22,7 +23,7 @@ import routinesRoutes from './routes/routines.js';
 import sessionsRoutes from './routes/sessions.js';
 import interactionsRoutes from './routes/interactions.js';
 import aiRoutes from './routes/ai.js';
-import analyticsRoutes from './routes/analytics.js'; // ⭐️ 1. IMPORT the analytics router
+import analyticsRoutes from './routes/analytics.js';
 
 // Socket.IO Import
 import initializeSocketIO from './socket/index.js';
@@ -48,16 +49,28 @@ app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
+// ✅ ADDED: File upload middleware - MUST be before routes
+app.use(fileUpload({
+  createParentPath: true,
+  limits: { 
+    fileSize: 10 * 1024 * 1024 // 10MB max file size
+  },
+  abortOnLimit: true,
+  responseOnLimit: 'File size limit exceeded (max 10MB)',
+  useTempFiles: false,
+  debug: false
+}));
+
 // ======================= PASSPORT =======================
 app.use(passport.initialize());
 
 // ======================= CONNECT DATABASE =======================
 connectDB();
 app.use('/uploads', express.static('uploads'));
+
 // ======================= SOCKET.IO SETUP =======================
 const io = initializeSocketIO(httpServer, app);
 console.log('✅ Socket.IO server initialized.');
-
 
 // ======================= ROUTES =======================
 app.use('/api/auth', authRoutes);
@@ -66,7 +79,7 @@ app.use('/api/routines', routinesRoutes);
 app.use('/api/sessions', sessionsRoutes);
 app.use('/api/interactions', interactionsRoutes);
 app.use('/api/ai', aiRoutes);
-app.use('/api/analytics', analyticsRoutes); // ⭐️ 2. MOUNT the router at the correct base path
+app.use('/api/analytics', analyticsRoutes);
 
 // ======================= HEALTH CHECK & ROOT =======================
 app.get('/health', (req,res) => res.json({ status:'ok' }));

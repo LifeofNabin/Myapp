@@ -1,6 +1,6 @@
 /**
  * FILE PATH: frontend/src/components/student/MetricsPanel.js
- * ✅ FIXED: Now receives metrics as a prop from parent instead of managing its own state
+ * ✅ FIXED: Corrected percentage calculations and metric ranges
  */
 
 import React, { useState, useEffect, useRef } from 'react';
@@ -23,11 +23,11 @@ import './MetricsPanel.css';
 
 /**
  * MetricsPanel Component
- * ✅ CHANGED: Now accepts metrics as a prop instead of calculating them internally
+ * ✅ Fixed metric calculations to display correct values
  */
 const MetricsPanel = ({ 
   sessionId,
-  metrics = {}, // ✅ NEW: Receive metrics from parent
+  metrics = {},
   className = '' 
 }) => {
   const [duration, setDuration] = useState(0);
@@ -83,7 +83,7 @@ const MetricsPanel = ({
         ],
         attention: [
           ...prev.attention.slice(-maxDataPoints + 1),
-          { time: timestamp, value: lookingAtScreen ? 100 : 0 }
+          { time: timestamp, value: attentionRate || 0 }
         ],
         posture: [
           ...prev.posture.slice(-maxDataPoints + 1),
@@ -104,7 +104,7 @@ const MetricsPanel = ({
         clearInterval(chartUpdateIntervalRef.current);
       }
     };
-  }, [sessionId, engagementScore, lookingAtScreen, postureScore, blinkRate]);
+  }, [sessionId, engagementScore, attentionRate, postureScore, blinkRate]);
 
   /**
    * Get status color based on score
@@ -278,6 +278,15 @@ const MetricsPanel = ({
         </div>
       </div>
 
+      {/* ✅ HERO METRIC: Overall Engagement */}
+      <div className="metrics-progress">
+        <h4>Overall Engagement</h4>
+        <ProgressRing
+          value={engagementScore}
+          color={getStatusColor(engagementScore) === 'success' ? '#10b981' : getStatusColor(engagementScore) === 'warning' ? '#f59e0b' : '#ef4444'}
+        />
+      </div>
+
       {/* Main Metrics Display */}
       <div className="metrics-grid">
         {/* Session Duration */}
@@ -288,18 +297,18 @@ const MetricsPanel = ({
           status="neutral"
         />
 
-        {/* Engagement Score */}
+        {/* ✅ FIXED: Engagement Score - removed *100 multiplication */}
         <MetricCard
           icon={Brain}
           label="Engagement"
-          value={Math.round(engagementScore * 100)}
+          value={Math.round(engagementScore)}
           unit="%"
-          status={getStatusColor(engagementScore * 100)}
-          trend={engagementScore > 0.8 ? 'improving' : engagementScore < 0.6 ? 'declining' : 'stable'}
+          status={getStatusColor(engagementScore)}
+          trend={engagementScore > 80 ? 'improving' : engagementScore < 60 ? 'declining' : 'stable'}
           chart={<MiniChart data={chartData.engagement} color="#3b82f6" />}
         />
 
-        {/* Attention Rate */}
+        {/* ✅ FIXED: Attention Rate - show as percentage */}
         <MetricCard
           icon={Eye}
           label="Attention"
@@ -308,24 +317,24 @@ const MetricsPanel = ({
           chart={<MiniChart data={chartData.attention} color="#10b981" />}
         />
 
-        {/* Posture Score */}
+        {/* ✅ FIXED: Posture Score - removed *100 multiplication */}
         <MetricCard
           icon={User}
           label="Posture"
-          value={Math.round(postureScore * 100)}
-          unit="%"
-          status={getStatusColor(postureScore * 100)}
-          trend={postureScore > 0.8 ? 'improving' : postureScore < 0.6 ? 'declining' : 'stable'}
+          value={Math.round(postureScore)}
+          unit="/100"
+          status={getStatusColor(postureScore)}
+          trend={postureScore > 80 ? 'improving' : postureScore < 60 ? 'declining' : 'stable'}
           chart={<MiniChart data={chartData.posture} color="#f59e0b" />}
         />
 
-        {/* Blink Rate */}
+        {/* ✅ FIXED: Blink Rate - proper unit */}
         <MetricCard
           icon={Heart}
           label="Blink Rate"
           value={blinkRate}
-          unit="blinks/min"
-          status={blinkRate > 20 || blinkRate < 10 ? 'danger' : 'success'}
+          unit=" blinks/min"
+          status={blinkRate > 20 || blinkRate < 10 ? 'warning' : 'success'}
           chart={<MiniChart data={chartData.blinkRate} color="#ef4444" />}
         />
 
@@ -346,16 +355,16 @@ const MetricsPanel = ({
         />
       </div>
 
-      {/* Progress Ring for Overall Engagement */}
+      {/* ✅ FIXED: Progress Ring for Overall Engagement */}
       <div className="metrics-progress">
         <h4>Overall Engagement</h4>
         <ProgressRing
-          value={engagementScore * 100}
-          color={getStatusColor(engagementScore * 100) === 'success' ? '#10b981' : getStatusColor(engagementScore * 100) === 'warning' ? '#f59e0b' : '#ef4444'}
+          value={engagementScore}
+          color={getStatusColor(engagementScore) === 'success' ? '#10b981' : getStatusColor(engagementScore) === 'warning' ? '#f59e0b' : '#ef4444'}
         />
       </div>
 
-      {/* Additional Metrics (Optional) */}
+      {/* Additional Metrics */}
       {hasMetrics && (
         <div className="metrics-details">
           <h4>Additional Details</h4>
