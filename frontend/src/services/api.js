@@ -1,6 +1,5 @@
 // FILE: frontend/src/services/api.js
-// ✅ FINAL, UNIFIED VERSION: All duplicate and conflicting code has been removed.
-// This is the single, correct source for all API calls.
+// ✅ UPDATED VERSION: Added Teacher Monitoring & Achievements endpoints
 
 import axios from 'axios';
 
@@ -114,6 +113,15 @@ export const sessionsAPI = {
   getById: (sessionId) => api.get(`/sessions/${sessionId}`),
   getRecent: () => api.get('/sessions/recent'),
   getActiveSession: () => api.get('/sessions/active/current'),
+  getMetrics: (sessionId) => api.get(`/sessions/${sessionId}/metrics`),
+  deleteSession: (sessionId) => api.delete(`/sessions/${sessionId}`),
+  
+  // ✅ NEW: Teacher Monitoring endpoints
+  getStudentSessions: (roomId, studentId) => api.get(`/sessions/room/${roomId}/student/${studentId}`),
+  getRoomSummary: (roomId) => api.get(`/sessions/room/${roomId}/summary`),
+  
+  // ✅ NEW: Achievements endpoint
+  getAchievements: (studentId) => api.get(`/sessions/student/${studentId}/achievements`),
 };
 
 export const interactionsAPI = {
@@ -151,6 +159,23 @@ export const analyticsAPI = {
     if (typeof params === 'string') params = { period: params };
     return api.get('/analytics/productivity-score', { params });
   },
+};
+
+export const metricsAPI = {
+  getRoomMetrics: (roomId) => api.get(`/metrics/room/${roomId}`),
+  getStudentMetrics: (studentId, params = {}) => api.get(`/metrics/student/${studentId}`, { params }),
+  getLiveMetrics: (roomId) => api.get(`/metrics/room/${roomId}/live`),
+  getSessionMetrics: (sessionId) => api.get(`/sessions/${sessionId}/metrics`),
+  getOverallMetrics: (params = {}) => api.get('/metrics/overall', { params }),
+  getBySession: (sessionId) => api.get(`/metrics/session/${sessionId}`),
+};
+
+export const highlightsAPI = {
+  getBySession: (sessionId) => api.get(`/highlights/session/${sessionId}`),
+  create: (data) => api.post('/highlights', data),
+  delete: (highlightId) => api.delete(`/highlights/${highlightId}`),
+  getByRoom: (roomId) => api.get(`/highlights/room/${roomId}`),
+  getByStudent: (studentId) => api.get(`/highlights/student/${studentId}`),
 };
 
 // Default export the configured api instance
