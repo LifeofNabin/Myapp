@@ -38,6 +38,13 @@ const MetricsPanel = ({
     blinkRate: []
   });
 
+  // ✅ NEW: Smoothed metrics to prevent jumping
+  const [smoothedMetrics, setSmoothedMetrics] = useState({
+    engagementScore: 0,
+    postureScore: 0,
+    blinkRate: 0,
+  });
+
   const chartUpdateIntervalRef = useRef(null);
   const maxDataPoints = 60;
 
@@ -55,6 +62,19 @@ const MetricsPanel = ({
     faceCount = 0
   } = metrics;
 
+  // ✅ NEW: Smooth metric transitions - update only every 3 seconds
+  useEffect(() => {
+    const smoothInterval = setInterval(() => {
+      setSmoothedMetrics({
+        engagementScore: Math.round(engagementScore),
+        postureScore: Math.round(postureScore),
+        blinkRate: Math.round(blinkRate),
+      });
+    }, 3000);
+
+    return () => clearInterval(smoothInterval);
+  }, [engagementScore, postureScore, blinkRate]);
+
   // Duration Timer
   useEffect(() => {
     if (!sessionId) return;
@@ -66,7 +86,7 @@ const MetricsPanel = ({
     return () => clearInterval(timer);
   }, [sessionId]);
 
-  // Chart Data Updater - uses metrics from props
+  // ✅ FIXED: Update charts only every 5 seconds to avoid jumping
   useEffect(() => {
     if (!sessionId) {
       if (chartUpdateIntervalRef.current) clearInterval(chartUpdateIntervalRef.current);
@@ -96,8 +116,8 @@ const MetricsPanel = ({
       }));
     };
 
-    // Update charts every 2 seconds
-    chartUpdateIntervalRef.current = setInterval(updateCharts, 2000);
+    // ✅ Update charts every 5 seconds (was 2 seconds)
+    chartUpdateIntervalRef.current = setInterval(updateCharts, 5000);
 
     return () => {
       if (chartUpdateIntervalRef.current) {
@@ -352,15 +372,6 @@ const MetricsPanel = ({
           label="Face Detection"
           value={faceDetected ? 'Detected' : 'Not Detected'}
           status={faceDetected ? 'success' : 'danger'}
-        />
-      </div>
-
-      {/* ✅ FIXED: Progress Ring for Overall Engagement */}
-      <div className="metrics-progress">
-        <h4>Overall Engagement</h4>
-        <ProgressRing
-          value={engagementScore}
-          color={getStatusColor(engagementScore) === 'success' ? '#10b981' : getStatusColor(engagementScore) === 'warning' ? '#f59e0b' : '#ef4444'}
         />
       </div>
 

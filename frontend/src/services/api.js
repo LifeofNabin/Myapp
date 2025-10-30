@@ -1,18 +1,17 @@
 // FILE: frontend/src/services/api.js
-// ✅ UPDATED VERSION: Fixed PDF upload for express-fileupload
+// ✅ COMPLETE FIX: Works with express-fileupload for both teacher & student uploads
 
 import axios from 'axios';
 
-// Create a single, configured axios instance to be used everywhere
+// Create axios instance WITHOUT default Content-Type header
 const api = axios.create({
   baseURL: process.env.REACT_APP_API_URL || 'http://localhost:5000/api',
-  headers: { 'Content-Type': 'application/json' },
   withCredentials: true,
+  // ✅ REMOVED: Don't set default Content-Type - let each request decide
 });
 
 // --- Interceptors for Logging and Token Refresh ---
 
-// 1. Request Interceptor: Injects token and logs outgoing requests
 api.interceptors.request.use(
   (config) => {
     console.log('📤 API Request:', {
@@ -31,7 +30,6 @@ api.interceptors.request.use(
   }
 );
 
-// 2. Response Interceptor: Handles token refresh logic and logs responses
 api.interceptors.response.use(
   (response) => {
     console.log('📥 API Response:', {
@@ -69,43 +67,47 @@ api.interceptors.response.use(
   }
 );
 
-
 // --- API Service Definitions ---
 
 export const authAPI = {
-  register: (data) => api.post('/auth/register', data),
-  login: (data) => api.post('/auth/login', data),
-  logout: (refreshToken) => api.post('/auth/logout', { refreshToken }),
+  register: (data) => api.post('/auth/register', data, { 
+    headers: { 'Content-Type': 'application/json' } 
+  }),
+  login: (data) => api.post('/auth/login', data, { 
+    headers: { 'Content-Type': 'application/json' } 
+  }),
+  logout: (refreshToken) => api.post('/auth/logout', { refreshToken }, { 
+    headers: { 'Content-Type': 'application/json' } 
+  }),
   getCurrentUser: () => api.get('/auth/me'),
-  changePassword: (data) => api.post('/auth/change-password', data),
+  changePassword: (data) => api.post('/auth/change-password', data, { 
+    headers: { 'Content-Type': 'application/json' } 
+  }),
 };
 
 export const roomsAPI = {
   getAll: () => api.get('/rooms'),
   getById: (id) => api.get(`/rooms/${id}`),
-  create: (data) => api.post('/rooms', data),
-  update: (id, data) => api.put(`/rooms/${id}`, data),
+  create: (data) => api.post('/rooms', data, { 
+    headers: { 'Content-Type': 'application/json' } 
+  }),
+  update: (id, data) => api.put(`/rooms/${id}`, data, { 
+    headers: { 'Content-Type': 'application/json' } 
+  }),
   delete: (id) => api.delete(`/rooms/${id}`),
-  joinRoom: (code) => api.post('/rooms/join', { code }),
+  joinRoom: (code) => api.post('/rooms/join', { code }, { 
+    headers: { 'Content-Type': 'application/json' } 
+  }),
   
-  // ✅ FIXED: Remove Content-Type header - let axios set it automatically with boundary
-  uploadPDF: (roomId, formData) => {
-    return api.post(`/rooms/${roomId}/pdf/upload`, formData, {
-      headers: {
-        'Content-Type': 'multipart/form-data',
-      },
-      transformRequest: [
-        (data, headers) => {
-          // Let browser set Content-Type with boundary
-          delete headers['Content-Type'];
-          return data;
-        }
-      ],
-    });
-  },
+  // ✅ FIXED: No Content-Type header - browser adds it with boundary
+  uploadPDF: (roomId, formData) => api.post(`/rooms/${roomId}/pdf/upload`, formData),
   
-  addStudent: (roomId, email) => api.post(`/rooms/${roomId}/add-student`, { studentEmail: email }),
-  removeStudent: (roomId, studentId) => api.post(`/rooms/${roomId}/remove-student`, { studentId }),
+  addStudent: (roomId, email) => api.post(`/rooms/${roomId}/add-student`, { studentEmail: email }, { 
+    headers: { 'Content-Type': 'application/json' } 
+  }),
+  removeStudent: (roomId, studentId) => api.post(`/rooms/${roomId}/remove-student`, { studentId }, { 
+    headers: { 'Content-Type': 'application/json' } 
+  }),
   getStudents: (roomId) => api.get(`/rooms/${roomId}/students`),
   getMetrics: (roomId) => api.get(`/rooms/${roomId}/metrics`),
   getStats: () => api.get('/rooms/stats'),
@@ -114,42 +116,54 @@ export const roomsAPI = {
 export const routinesAPI = {
   getAll: () => api.get('/routines'),
   getById: (id) => api.get(`/routines/${id}`),
-  create: (data) => api.post('/routines', data),
-  update: (id, data) => api.put(`/routines/${id}`, data),
+  create: (data) => api.post('/routines', data, { 
+    headers: { 'Content-Type': 'application/json' } 
+  }),
+  update: (id, data) => api.put(`/routines/${id}`, data, { 
+    headers: { 'Content-Type': 'application/json' } 
+  }),
   delete: (id) => api.delete(`/routines/${id}`),
-  uploadPDF: (routineId, formData) => api.post(`/routines/${routineId}/upload`, formData, { headers: { 'Content-Type': 'multipart/form-data' } }),
-  uploadPDFs: (formData) => api.post('/routines/upload-pdfs', formData, { headers: { 'Content-Type': 'multipart/form-data' } }),
-  uploadSubjectPDF: (routineId, formData) => api.post(`/routines/${routineId}/upload-subject-pdf`, formData, { headers: { 'Content-Type': 'multipart/form-data' } }),
+  
+  // ✅ FIXED: All upload endpoints - no Content-Type header
+  uploadPDF: (routineId, formData) => api.post(`/routines/${routineId}/upload`, formData),
+  uploadPDFs: (formData) => api.post('/routines/upload-pdfs', formData),
+  uploadSubjectPDF: (routineId, formData) => api.post(`/routines/${routineId}/upload-subject-pdf`, formData),
 };
 
 export const sessionsAPI = {
-  startSession: (data) => api.post('/sessions', data),
+  startSession: (data) => api.post('/sessions', data, { 
+    headers: { 'Content-Type': 'application/json' } 
+  }),
   endSession: (sessionId) => api.patch(`/sessions/${sessionId}/end`),
   getById: (sessionId) => api.get(`/sessions/${sessionId}`),
   getRecent: () => api.get('/sessions/recent'),
   getActiveSession: () => api.get('/sessions/active/current'),
   getMetrics: (sessionId) => api.get(`/sessions/${sessionId}/metrics`),
   deleteSession: (sessionId) => api.delete(`/sessions/${sessionId}`),
-  
-  // ✅ NEW: Teacher Monitoring endpoints
   getStudentSessions: (roomId, studentId) => api.get(`/sessions/room/${roomId}/student/${studentId}`),
   getRoomSummary: (roomId) => api.get(`/sessions/room/${roomId}/summary`),
-  
-  // ✅ NEW: Achievements endpoint
   getAchievements: (studentId) => api.get(`/sessions/student/${studentId}/achievements`),
 };
 
 export const interactionsAPI = {
-  saveInteraction: (sessionId, type, data) => api.post(`/interactions/${sessionId}`, { type, data }),
-  saveBatch: (sessionId, interactions) => api.post(`/interactions/${sessionId}/batch`, { interactions }),
+  saveInteraction: (sessionId, type, data) => api.post(`/interactions/${sessionId}`, { type, data }, { 
+    headers: { 'Content-Type': 'application/json' } 
+  }),
+  saveBatch: (sessionId, interactions) => api.post(`/interactions/${sessionId}/batch`, { interactions }, { 
+    headers: { 'Content-Type': 'application/json' } 
+  }),
   getInteractionsBySession: (sessionId) => api.get(`/interactions/${sessionId}`),
   getOverallAnalytics: () => api.get('/interactions/analytics/overall'),
   deleteInteraction: (interactionId) => api.delete(`/interactions/${interactionId}`),
 };
 
 export const aiAPI = {
-  generateInsights: (sessionId) => api.post('/ai/generate-insights', { sessionId }),
-  getSummary: (data) => api.post('/ai/summary', data),
+  generateInsights: (sessionId) => api.post('/ai/generate-insights', { sessionId }, { 
+    headers: { 'Content-Type': 'application/json' } 
+  }),
+  getSummary: (data) => api.post('/ai/summary', data, { 
+    headers: { 'Content-Type': 'application/json' } 
+  }),
 };
 
 export const analyticsAPI = {
@@ -187,11 +201,12 @@ export const metricsAPI = {
 
 export const highlightsAPI = {
   getBySession: (sessionId) => api.get(`/highlights/session/${sessionId}`),
-  create: (data) => api.post('/highlights', data),
+  create: (data) => api.post('/highlights', data, { 
+    headers: { 'Content-Type': 'application/json' } 
+  }),
   delete: (highlightId) => api.delete(`/highlights/${highlightId}`),
   getByRoom: (roomId) => api.get(`/highlights/room/${roomId}`),
   getByStudent: (studentId) => api.get(`/highlights/student/${studentId}`),
 };
 
-// Default export the configured api instance
 export default api;

@@ -1,13 +1,20 @@
 /**
  * FILE PATH: backend/server.js
- * ✅ FIXED: Added express-fileupload middleware for PDF uploads
+ * ✅ COMPLETE VERSION: Fixed PDF uploads - express-fileupload only for teacher routes
  */
+
 import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
 import { createServer } from 'http';
 import helmet from 'helmet';
-import fileUpload from 'express-fileupload'; // ✅ ADDED: Import file upload middleware
+import fileUpload from 'express-fileupload'; // ✅ For teacher uploads only
+import path from 'path';
+import { fileURLToPath } from 'url';
+
+// Get __dirname equivalent in ES modules
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 // Config imports
 import { connectDB } from './config/database.js';
@@ -32,25 +39,53 @@ import initializeSocketIO from './socket/index.js';
 const app = express();
 const httpServer = createServer(app);
 
-// ======================= CORS =======================
+console.log('🚀 Initializing StudyPulse Server...');
+
+// ======================= CORS CONFIGURATION =======================
 const corsOptions = {
   origin: process.env.FRONTEND_URL || 'http://localhost:3000',
-  methods: ['GET','POST','PUT','PATCH','DELETE','OPTIONS'],
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   credentials: true,
   allowedHeaders: ['Content-Type', 'Authorization'],
+  exposedHeaders: ['Content-Range', 'X-Content-Range']
 };
+
 app.use(cors(corsOptions));
 app.options('*', cors(corsOptions));
+console.log('✅ CORS configured');
 
-// ======================= SECURITY =======================
-app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
+// ======================= SECURITY MIDDLEWARE =======================
+app.use(helmet({
+  crossOriginResourcePolicy: { policy: 'cross-origin' },
+  contentSecurityPolicy: false // Allow inline scripts for development
+}));
+console.log('✅ Security headers configured');
 
-// ======================= BODY & FILE PARSING =======================
+// ======================= BODY PARSING MIDDLEWARE =======================
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+console.log('✅ Body parsers configured');
 
-// ✅ ADDED: File upload middleware - MUST be before routes
-app.use(fileUpload({
+// ======================= STATIC FILES =======================
+// Serve uploaded PDFs
+app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
+console.log('✅ Static file serving configured');
+
+// ======================= PASSPORT AUTHENTICATION =======================
+app.use(passport.initialize());
+console.log('✅ Passport initialized');
+
+// ======================= DATABASE CONNECTION =======================
+connectDB();
+
+// ======================= SOCKET.IO SETUP =======================
+const io = initializeSocketIO(httpServer, app);
+console.log('✅ Socket.IO server initialized');
+
+// ======================= FILE UPLOAD MIDDLEWARE =======================
+// ✅ CRITICAL FIX: Apply express-fileupload ONLY to teacher routes
+// This prevents conflict with multer used in student routes
+const teacherFileUpload = fileUpload({
   createParentPath: true,
   limits: { 
     fileSize: 10 * 1024 * 1024 // 10MB max file size
@@ -58,39 +93,103 @@ app.use(fileUpload({
   abortOnLimit: true,
   responseOnLimit: 'File size limit exceeded (max 10MB)',
   useTempFiles: false,
-  debug: false
-}));
+  debug: false // Disable verbose logging
+});
+console.log('✅ File upload middleware configured (express-fileupload for teachers, multer for students)');
 
-// ======================= PASSPORT =======================
-app.use(passport.initialize());
+// ======================= API ROUTES =======================
+// Health check (before other routes)
+app.get('/health', (req, res) => {
+  res.json({ 
+    status: 'ok',
+    timestamp: new Date().toISOString(),
+    uptime: process.uptime(),
+    environment: process.env.NODE_ENV || 'development'
+  });
+});
 
-// ======================= CONNECT DATABASE =======================
-connectDB();
-app.use('/uploads', express.static('uploads'));
-
-// ======================= SOCKET.IO SETUP =======================
-const io = initializeSocketIO(httpServer, app);
-console.log('✅ Socket.IO server initialized.');
-
-// ======================= ROUTES =======================
+// API Routes with conditional file upload middleware
 app.use('/api/auth', authRoutes);
-app.use('/api/rooms', roomsRoutes);
-app.use('/api/routines', routinesRoutes);
+app.use('/api/rooms', teacherFileUpload, roomsRoutes); // ✅ Teacher uploads use express-fileupload
+app.use('/api/routines', routinesRoutes); // ✅ Student uploads use multer (defined in route)
 app.use('/api/sessions', sessionsRoutes);
 app.use('/api/interactions', interactionsRoutes);
 app.use('/api/ai', aiRoutes);
 app.use('/api/analytics', analyticsRoutes);
+console.log('✅ API routes registered');
 
-// ======================= HEALTH CHECK & ROOT =======================
-app.get('/health', (req,res) => res.json({ status:'ok' }));
-app.get('/', (req,res) => res.json({ message:'StudyPulse API is running', status:'ready' }));
+// Root endpoint
+app.get('/', (req, res) => {
+  res.json({ 
+    message: 'StudyPulse API is running',
+    status: 'ready',
+    version: '1.0.0',
+    endpoints: {
+      health: '/health',
+      auth: '/api/auth',
+      rooms: '/api/rooms',
+      routines: '/api/routines',
+      sessions: '/api/sessions',
+      interactions: '/api/interactions',
+      ai: '/api/ai',
+      analytics: '/api/analytics'
+    }
+  });
+});
 
-// ======================= 404 CATCH =======================
-app.use((req,res) => res.status(404).json({ message:'Route not found', path:req.originalUrl }));
+// ======================= 404 HANDLER =======================
+app.use((req, res) => {
+  res.status(404).json({ 
+    success: false,
+    message: 'Route not found',
+    path: req.originalUrl,
+    method: req.method
+  });
+});
 
 // ======================= ERROR HANDLER =======================
 app.use(errorHandler);
 
 // ======================= START SERVER =======================
 const PORT = parseInt(process.env.PORT) || 5001;
-httpServer.listen(PORT, () => console.log(`🚀 StudyPulse Server listening on port ${PORT}`));
+
+httpServer.listen(PORT, () => {
+  console.log('='.repeat(50));
+  console.log(`🚀 StudyPulse Server is running`);
+  console.log(`📡 Port: ${PORT}`);
+  console.log(`🌍 Environment: ${process.env.NODE_ENV || 'development'}`);
+  console.log(`🔗 API URL: http://localhost:${PORT}`);
+  console.log(`📤 Teacher uploads: express-fileupload`);
+  console.log(`📤 Student uploads: multer`);
+  console.log(`📁 Upload directory: ${path.join(__dirname, 'uploads')}`);
+  console.log('='.repeat(50));
+});
+
+// ======================= GRACEFUL SHUTDOWN =======================
+process.on('SIGTERM', () => {
+  console.log('⚠️  SIGTERM signal received: closing HTTP server');
+  httpServer.close(() => {
+    console.log('✅ HTTP server closed');
+    process.exit(0);
+  });
+});
+
+process.on('SIGINT', () => {
+  console.log('⚠️  SIGINT signal received: closing HTTP server');
+  httpServer.close(() => {
+    console.log('✅ HTTP server closed');
+    process.exit(0);
+  });
+});
+
+// ======================= UNHANDLED ERRORS =======================
+process.on('unhandledRejection', (reason, promise) => {
+  console.error('❌ Unhandled Rejection at:', promise, 'reason:', reason);
+});
+
+process.on('uncaughtException', (error) => {
+  console.error('❌ Uncaught Exception:', error);
+  process.exit(1);
+});
+
+export default app;
