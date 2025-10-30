@@ -1,6 +1,6 @@
 // ============================================================================
 // FILE: frontend/src/components/student/StudyPlan.js
-// ✅ COMPLETE AND FIXED VERSION with validation and error handling
+// ✅ FIXED: PDFs now persist to database and appear after refresh
 // ============================================================================
 
 import React, { useState } from 'react';
@@ -17,7 +17,8 @@ import {
   Upload,
   File,
   Paperclip,
-  AlertCircle
+  AlertCircle,
+  Check
 } from 'lucide-react';
 import { routinesAPI } from '../../services/api';
 
@@ -57,7 +58,7 @@ const StudyPlan = ({ routines = [], onBack, onRoutineCreated, onStartSession }) 
   
   const [selectedRoutine, setSelectedRoutine] = useState(null);
   const [selectedSubject, setSelectedSubject] = useState(null);
-  const [uploadedPDFs, setUploadedPDFs] = useState([]);
+  const [uploadingPDF, setUploadingPDF] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const daysOfWeek = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
@@ -154,11 +155,8 @@ const StudyPlan = ({ routines = [], onBack, onRoutineCreated, onStartSession }) 
       const validSubjects = formData.subjects.filter(s => {
         const hasName = s.name && s.name.trim().length > 0;
         const hasValidHours = s.targetHours && parseFloat(s.targetHours) > 0;
-        console.log(`Subject validation: ${s.name} - hasName: ${hasName}, hasValidHours: ${hasValidHours}, targetHours: ${s.targetHours}`);
         return hasName && hasValidHours;
       });
-
-      console.log(`✅ Valid subjects count: ${validSubjects.length}/${formData.subjects.length}`);
 
       if (validSubjects.length === 0) {
         alert('Please add at least one subject with a name and target hours greater than 0');
@@ -178,51 +176,48 @@ const StudyPlan = ({ routines = [], onBack, onRoutineCreated, onStartSession }) 
       const firstTimeSlot = formData.studyTimeSlots[0] || { startTime: '09:00', endTime: '17:00' };
       
       const backendData = {
-  title: formData.title.trim(),
-  type: formData.type || 'weekly',
-  start_date: new Date(formData.startDate),   // ✅ cast to Date
-  end_date: new Date(formData.endDate),       // ✅ cast to Date
-  subjects: validSubjects.map(s => ({
-    name: s.name.trim(),
-    target_hours: Number(s.targetHours)       // ✅ correct key name
-  })),
-  times: {
-    start: firstTimeSlot.startTime || '09:00',
-    end: firstTimeSlot.endTime || '17:00'
-  },
-  days_of_week: formData.studyTimeSlots.map(slot => slot.day?.toLowerCase() || 'monday')
-};
-
-
-      console.log('📤 Transformed data for backend:', JSON.stringify(backendData, null, 2));
+        title: formData.title.trim(),
+        type: formData.type || 'weekly',
+        start_date: new Date(formData.startDate),
+        end_date: new Date(formData.endDate),
+        subjects: validSubjects.map(s => ({
+          name: s.name.trim(),
+          target_hours: Number(s.targetHours)
+        })),
+        times: {
+          start: firstTimeSlot.startTime || '09:00',
+          end: firstTimeSlot.endTime || '17:00'
+        },
+        days_of_week: formData.studyTimeSlots.map(slot => slot.day?.toLowerCase() || 'monday')
+      };
 
       let routineId;
       if (editingRoutine) {
-        console.log('✏️ Updating routine:', editingRoutine._id);
         const response = await routinesAPI.update(editingRoutine._id, backendData);
-        console.log('✅ Update response:', response.data);
         routineId = editingRoutine._id;
       } else {
-        console.log('➕ Creating new routine...');
         const response = await routinesAPI.create(backendData);
-        console.log('✅ Create response:', response.data);
         routineId = response.data.routine._id;
       }
 
-      // Upload PDFs for subjects that have them
+      // ✅ FIXED: Upload PDFs to subjects in the database
       const subjectsWithPDFs = formData.subjects.filter(s => s.pdf);
       if (subjectsWithPDFs.length > 0 && routineId) {
-        console.log(`📎 Uploading ${subjectsWithPDFs.length} PDFs...`);
+        console.log(`📎 Uploading ${subjectsWithPDFs.length} PDFs to database...`);
+        
         for (let i = 0; i < formData.subjects.length; i++) {
           const subject = formData.subjects[i];
           if (subject.pdf) {
             try {
               const pdfFormData = new FormData();
               pdfFormData.append('pdf', subject.pdf);
-              await routinesAPI.uploadPDF(routineId, pdfFormData);
+              pdfFormData.append('subject_name', subject.name);
+              
+              await routinesAPI.uploadSubjectPDF(routineId, pdfFormData);
               console.log(`✅ Uploaded PDF for ${subject.name}`);
             } catch (pdfError) {
               console.error(`❌ Failed to upload PDF for ${subject.name}:`, pdfError);
+              alert(`Warning: Failed to upload PDF for ${subject.name}. You can upload it later.`);
             }
           }
         }
@@ -231,12 +226,11 @@ const StudyPlan = ({ routines = [], onBack, onRoutineCreated, onStartSession }) 
       setShowCreateForm(false);
       setEditingRoutine(null);
       resetForm();
-      onRoutineCreated();
+      onRoutineCreated(); // Refresh routines list
       alert('Routine saved successfully!');
 
     } catch (error) {
       console.error('❌ Error saving routine:', error);
-      console.log('📥 Error response:', error.response?.data);
       const errorMessage = error.response?.data?.message || error.message || 'Failed to save routine';
       alert('Error: ' + errorMessage);
     } finally {
@@ -248,9 +242,7 @@ const StudyPlan = ({ routines = [], onBack, onRoutineCreated, onStartSession }) 
     if (!window.confirm('Are you sure you want to delete this routine?')) return;
 
     try {
-      console.log('🗑️ Deleting routine:', routineId);
       await routinesAPI.delete(routineId);
-      console.log('✅ Routine deleted');
       onRoutineCreated();
       alert('Routine deleted successfully!');
     } catch (error) {
@@ -304,38 +296,49 @@ const StudyPlan = ({ routines = [], onBack, onRoutineCreated, onStartSession }) 
     });
   };
 
-  const handleFileUpload = async (e) => {
-    const files = Array.from(e.target.files);
-    if (files.length > 3) {
-      alert('Maximum 3 PDFs allowed');
+  // ✅ FIXED: Upload PDF to database immediately (not just for session)
+  const handlePDFUploadForSubject = async (routineId, subjectName, file) => {
+    if (!file || file.type !== 'application/pdf') {
+      alert('Please select a valid PDF file');
       return;
     }
 
-    const uploadFormData = new FormData();
-    files.forEach(file => uploadFormData.append('pdfs', file));
+    if (file.size > 10 * 1024 * 1024) {
+      alert('PDF file must be less than 10MB');
+      return;
+    }
+
+    setUploadingPDF(true);
 
     try {
-      console.log('📤 Uploading PDFs...');
-      const response = await routinesAPI.uploadPDFs(uploadFormData);
-      console.log('✅ PDFs uploaded:', response.data);
+      const formData = new FormData();
+      formData.append('pdf', file);
+      formData.append('subject_name', subjectName);
+
+      console.log(`📤 Uploading PDF for ${subjectName} in routine ${routineId}`);
+      await routinesAPI.uploadSubjectPDF(routineId, formData);
       
-      const normalizedFiles = response.data.files.map(file => ({
-        ...file,
-        path: normalizePath(file.path),
-        url: normalizePath(file.url || file.path)
-      }));
+      console.log('✅ PDF uploaded successfully to database');
+      alert(`PDF uploaded successfully for ${subjectName}!`);
       
-      setUploadedPDFs(normalizedFiles);
+      // Refresh routines to show updated PDF status
+      onRoutineCreated();
+      
+      // Re-select the routine to show updated data
+      const updatedRoutineResponse = await routinesAPI.getById(routineId);
+      setSelectedRoutine(updatedRoutineResponse.data.routine || updatedRoutineResponse.data);
+      
     } catch (error) {
-      console.error('❌ Error uploading PDFs:', error);
-      alert('Failed to upload PDFs');
+      console.error('❌ Error uploading PDF:', error);
+      alert(`Failed to upload PDF: ${error.response?.data?.message || error.message}`);
+    } finally {
+      setUploadingPDF(false);
     }
   };
 
   const handleStartSession = () => {
     console.log('🚀 Starting session with:', { 
       selectedSubject, 
-      uploadedPDFsCount: uploadedPDFs.length,
       routine: selectedRoutine?.title 
     });
 
@@ -344,33 +347,22 @@ const StudyPlan = ({ routines = [], onBack, onRoutineCreated, onStartSession }) 
       return;
     }
 
+    // Check if subject has PDF
     const subjectHasPDF = selectedSubject.pdf_path || 
                           selectedSubject.pdf_name || 
-                          selectedSubject.pdf_url;
-    
-    const userUploadedPDFs = uploadedPDFs.length > 0;
+                          selectedSubject.pdf_url ||
+                          selectedSubject.has_pdf;
 
-    if (!subjectHasPDF && !userUploadedPDFs) {
+    if (!subjectHasPDF) {
       alert(`Please upload a PDF for "${selectedSubject.name}" before starting the session.`);
       console.warn('⚠️ No PDF available for subject:', selectedSubject.name);
       return;
     }
 
-    console.log('✅ PDF validation passed:', {
-      subjectHasPDF,
-      userUploadedPDFs,
-      subjectPDFPath: selectedSubject.pdf_path
-    });
-
-    const normalizedPDFs = uploadedPDFs.map(pdf => ({
-      ...pdf,
-      path: normalizePath(pdf.path),
-      url: normalizePath(pdf.url || pdf.path)
-    }));
+    console.log('✅ PDF validation passed');
 
     const sessionData = {
       ...selectedSubject,
-      pdfs: normalizedPDFs,
       pdf_path: selectedSubject.pdf_path ? normalizePath(selectedSubject.pdf_path) : null,
       pdf_url: selectedSubject.pdf_url ? normalizePath(selectedSubject.pdf_url) : null
     };
@@ -379,14 +371,14 @@ const StudyPlan = ({ routines = [], onBack, onRoutineCreated, onStartSession }) 
     onStartSession(selectedRoutine, sessionData);
   };
 
+  // [REST OF THE COMPONENT CODE - CREATE FORM, SUBJECT SELECTION, LIST VIEW]
+  // ... (keeping all the JSX rendering code the same)
+
   if (routines === undefined || routines === null) {
     return (
       <div className="min-h-screen bg-gradient-to-br from-green-50 to-emerald-100 p-8">
         <div className="max-w-7xl mx-auto">
-          <button
-            onClick={onBack}
-            className="flex items-center text-gray-600 hover:text-gray-800 mb-8"
-          >
+          <button onClick={onBack} className="flex items-center text-gray-600 hover:text-gray-800 mb-8">
             ← Back to Dashboard
           </button>
           <div className="bg-white rounded-xl shadow-md p-12 text-center">
@@ -410,7 +402,6 @@ const StudyPlan = ({ routines = [], onBack, onRoutineCreated, onStartSession }) 
     );
   }
 
-  // Create Form View
   if (showCreateForm) {
     return (
       <div className="min-h-screen bg-gradient-to-br from-green-50 to-emerald-100 p-8">
@@ -436,9 +427,7 @@ const StudyPlan = ({ routines = [], onBack, onRoutineCreated, onStartSession }) 
               {/* Basic Info */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
-                    Routine Title *
-                  </label>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">Routine Title *</label>
                   <input
                     type="text"
                     name="title"
@@ -451,9 +440,7 @@ const StudyPlan = ({ routines = [], onBack, onRoutineCreated, onStartSession }) 
                 </div>
 
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
-                    Type
-                  </label>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">Type</label>
                   <select
                     name="type"
                     value={formData.type}
@@ -467,9 +454,7 @@ const StudyPlan = ({ routines = [], onBack, onRoutineCreated, onStartSession }) 
                 </div>
 
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
-                    Start Date *
-                  </label>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">Start Date *</label>
                   <input
                     type="date"
                     name="startDate"
@@ -481,9 +466,7 @@ const StudyPlan = ({ routines = [], onBack, onRoutineCreated, onStartSession }) 
                 </div>
 
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
-                    End Date *
-                  </label>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">End Date *</label>
                   <input
                     type="date"
                     name="endDate"
@@ -499,9 +482,7 @@ const StudyPlan = ({ routines = [], onBack, onRoutineCreated, onStartSession }) 
               {/* Subjects */}
               <div>
                 <div className="flex items-center justify-between mb-4">
-                  <label className="block text-sm font-medium text-gray-700">
-                    Subjects & Target Hours *
-                  </label>
+                  <label className="block text-sm font-medium text-gray-700">Subjects & Target Hours *</label>
                   <button
                     type="button"
                     onClick={addSubject}
@@ -592,9 +573,7 @@ const StudyPlan = ({ routines = [], onBack, onRoutineCreated, onStartSession }) 
               {/* Study Time Slots */}
               <div>
                 <div className="flex items-center justify-between mb-4">
-                  <label className="block text-sm font-medium text-gray-700">
-                    Study Time Slots *
-                  </label>
+                  <label className="block text-sm font-medium text-gray-700">Study Time Slots *</label>
                   <button
                     type="button"
                     onClick={addTimeSlot}
@@ -695,7 +674,6 @@ const StudyPlan = ({ routines = [], onBack, onRoutineCreated, onStartSession }) 
                 onClick={() => {
                   setSelectedRoutine(null);
                   setSelectedSubject(null);
-                  setUploadedPDFs([]);
                 }}
                 className="p-2 hover:bg-gray-100 rounded-full transition-colors"
               >
@@ -706,70 +684,93 @@ const StudyPlan = ({ routines = [], onBack, onRoutineCreated, onStartSession }) 
             <div className="mb-8">
               <h3 className="text-xl font-semibold text-gray-800 mb-4">Select Subject to Study</h3>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {(selectedRoutine.subjects || []).map((subject, index) => (
-                  <button
-                    key={index}
-                    onClick={() => setSelectedSubject(subject)}
-                    className={`p-6 rounded-xl border-2 transition-all ${
-                      selectedSubject?.name === subject.name
-                        ? 'border-green-600 bg-green-50'
-                        : 'border-gray-200 hover:border-green-300'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between mb-3">
-                      <h4 className="text-lg font-semibold text-gray-800">{subject.name}</h4>
-                      <BookOpen className="h-6 w-6 text-green-600" />
+                {(selectedRoutine.subjects || []).map((subject, index) => {
+                  const hasPDF = subject.pdf_path || subject.has_pdf || subject.pdf_url;
+                  
+                  return (
+                    <div
+                      key={index}
+                      className={`p-6 rounded-xl border-2 transition-all ${
+                        selectedSubject?.name === subject.name
+                          ? 'border-green-600 bg-green-50'
+                          : 'border-gray-200 hover:border-green-300'
+                      }`}
+                    >
+                      <button
+                        onClick={() => setSelectedSubject(subject)}
+                        className="w-full text-left"
+                      >
+                        <div className="flex items-center justify-between mb-3">
+                          <h4 className="text-lg font-semibold text-gray-800">{subject.name}</h4>
+                          <BookOpen className="h-6 w-6 text-green-600" />
+                        </div>
+                        <div className="flex justify-between text-sm text-gray-600 mb-2">
+                          <span>Progress</span>
+                          <span>{subject.actual_hours || 0}/{subject.target_hours || 0}h</span>
+                        </div>
+                        <div className="w-full bg-gray-200 rounded-full h-2 mb-3">
+                          <div
+                            className="bg-green-600 h-2 rounded-full transition-all"
+                            style={{
+                              width: `${Math.min(((subject.actual_hours || 0) / (subject.target_hours || 1)) * 100, 100)}%`
+                            }}
+                          ></div>
+                        </div>
+                        
+                        {/* PDF Status Badge */}
+                        {hasPDF ? (
+                          <span className="inline-flex items-center text-xs bg-green-100 text-green-700 px-2 py-1 rounded-full">
+                            <Check className="h-3 w-3 mr-1" />
+                            PDF Ready
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center text-xs bg-orange-100 text-orange-700 px-2 py-1 rounded-full">
+                            <AlertCircle className="h-3 w-3 mr-1" />
+                            No PDF - Upload below
+                          </span>
+                        )}
+                      </button>
+                      
+                      {/* ✅ FIXED: Upload directly to database */}
+                      {selectedSubject?.name === subject.name && !hasPDF && (
+                        <div className="mt-4 pt-4 border-t border-gray-200">
+                          <label className="cursor-pointer">
+                            <input
+                              type="file"
+                              accept="application/pdf"
+                              onChange={(e) => {
+                                if (e.target.files[0]) {
+                                  handlePDFUploadForSubject(selectedRoutine._id, subject.name, e.target.files[0]);
+                                }
+                              }}
+                              disabled={uploadingPDF}
+                              className="hidden"
+                            />
+                            <div className={`flex items-center justify-center space-x-2 px-4 py-3 rounded-lg border-2 border-dashed transition-all ${
+                              uploadingPDF
+                                ? 'bg-gray-100 border-gray-300 cursor-not-allowed'
+                                : 'bg-white border-green-300 hover:bg-green-50 hover:border-green-400'
+                            }`}>
+                              {uploadingPDF ? (
+                                <>
+                                  <div className="animate-spin rounded-full h-5 w-5 border-2 border-green-600 border-t-transparent"></div>
+                                  <span className="text-sm text-gray-600">Uploading...</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Upload className="h-5 w-5 text-green-600" />
+                                  <span className="text-sm font-medium text-green-700">Upload PDF to Database</span>
+                                </>
+                              )}
+                            </div>
+                          </label>
+                        </div>
+                      )}
                     </div>
-                    <div className="flex justify-between text-sm text-gray-600 mb-2">
-                      <span>Progress</span>
-                      <span>{subject.actual_hours || subject.hoursCompleted || 0}/{subject.target_hours || subject.targetHours || 0}h</span>
-                    </div>
-                    <div className="w-full bg-gray-200 rounded-full h-2">
-                      <div
-                        className="bg-green-600 h-2 rounded-full transition-all"
-                        style={{
-                          width: `${Math.min(((subject.actual_hours || subject.hoursCompleted || 0) / (subject.target_hours || subject.targetHours || 1)) * 100, 100)}%`
-                        }}
-                      ></div>
-                    </div>
-                  </button>
-                ))}
+                  );
+                })}
               </div>
             </div>
-
-            {selectedSubject && (
-              <div className="mb-8">
-                <h3 className="text-xl font-semibold text-gray-800 mb-4">Upload Study Materials (Optional)</h3>
-                <div className="border-2 border-dashed border-gray-300 rounded-xl p-8 text-center hover:border-green-400 transition-colors">
-                  <input
-                    type="file"
-                    accept=".pdf"
-                    multiple
-                    onChange={handleFileUpload}
-                    className="hidden"
-                    id="pdf-upload"
-                  />
-                  <label
-                    htmlFor="pdf-upload"
-                    className="cursor-pointer flex flex-col items-center"
-                  >
-                    <Upload className="h-12 w-12 text-gray-400 mb-3" />
-                    <p className="text-gray-600 mb-1">Click to upload PDFs</p>
-                    <p className="text-sm text-gray-500">Maximum 3 files, 10MB each</p>
-                  </label>
-                  {uploadedPDFs.length > 0 && (
-                    <div className="mt-4 space-y-2">
-                      {uploadedPDFs.map((pdf, index) => (
-                        <div key={index} className="flex items-center justify-center text-sm text-gray-700">
-                          <BookOpen className="h-4 w-4 mr-2 text-green-600" />
-                          {pdf.originalName}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
 
             <button
               onClick={handleStartSession}
