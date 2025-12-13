@@ -39,7 +39,7 @@ import initializeSocketIO from './socket/index.js';
 const app = express();
 const httpServer = createServer(app);
 
-console.log('🚀 Initializing StudyPulse Server...');
+console.log('🚀 Initializing studyguardian Server...');
 
 // ======================= CORS CONFIGURATION =======================
 const corsOptions = {
@@ -121,7 +121,7 @@ console.log('✅ API routes registered');
 // Root endpoint
 app.get('/', (req, res) => {
   res.json({ 
-    message: 'StudyPulse API is running',
+    message: 'studyguardian API is running',
     status: 'ready',
     version: '1.0.0',
     endpoints: {
@@ -155,7 +155,7 @@ const PORT = parseInt(process.env.PORT) || 5001;
 
 httpServer.listen(PORT, () => {
   console.log('='.repeat(50));
-  console.log(`🚀 StudyPulse Server is running`);
+  console.log(`🚀 studyguardian Server is running`);
   console.log(`📡 Port: ${PORT}`);
   console.log(`🌍 Environment: ${process.env.NODE_ENV || 'development'}`);
   console.log(`🔗 API URL: http://localhost:${PORT}`);

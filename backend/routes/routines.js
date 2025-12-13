@@ -1,5 +1,5 @@
 // FILE PATH: backend/routes/routines.js
-// ✅ COMPLETE VERSION: Added bulk PDF upload route WITHOUT changing existing routes
+// ✅ COMPLETE VERSION: Fixed GET routes to return PDF information
 import express from 'express';
 import Routine from '../models/Routine.js';
 import Session from '../models/Session.js';
@@ -15,7 +15,6 @@ const router = express.Router();
 // -----------------------------------------------------------
 const storage = multer.diskStorage({
   destination: async (req, file, cb) => {
-    // Standardized upload path
     const uploadPath = path.resolve(process.cwd(), 'uploads', 'pdfs');
     await fs.mkdir(uploadPath, { recursive: true });
     cb(null, uploadPath);
@@ -41,11 +40,10 @@ const upload = multer({
 });
 
 // -----------------------------------------------------------
-// ✅ NEW: MULTER CONFIGURATION FOR ROUTINE BULK UPLOADS
+// ✅ MULTER CONFIGURATION FOR ROUTINE BULK UPLOADS
 // -----------------------------------------------------------
 const routineStorage = multer.diskStorage({
   destination: async (req, file, cb) => {
-    // ✅ Separate folder for routine PDFs
     const uploadPath = path.resolve(process.cwd(), 'uploads', 'routines');
     await fs.mkdir(uploadPath, { recursive: true });
     cb(null, uploadPath);
@@ -60,7 +58,7 @@ const routineStorage = multer.diskStorage({
 
 const routineUpload = multer({
   storage: routineStorage,
-  limits: { fileSize: 10 * 1024 * 1024 }, // 10MB limit
+  limits: { fileSize: 10 * 1024 * 1024 },
   fileFilter: (req, file, cb) => {
     if (file.mimetype === 'application/pdf') {
       cb(null, true);
@@ -71,19 +69,13 @@ const routineUpload = multer({
 });
 
 // =======================================================================
-// ✅ NEW ROUTE: BULK UPLOAD PDFs FOR STUDY MATERIALS
+// ✅ BULK UPLOAD PDFs FOR STUDY MATERIALS
 // =======================================================================
-/**
- * @route   POST /api/routines/upload-pdfs
- * @desc    Upload multiple PDFs for study materials (max 3 files)
- * @access  Private (Student)
- * @note    This is for bulk uploads when creating/editing routines
- */
 router.post(
   '/upload-pdfs',
   authenticateToken,
   requireRole('student'),
-  routineUpload.array('pdfs', 3), // ✅ Use separate multer config
+  routineUpload.array('pdfs', 3),
   async (req, res, next) => {
     try {
       console.log('📤 Uploading routine PDFs:', req.files?.length || 0);
@@ -95,17 +87,15 @@ router.post(
         });
       }
 
-      // ✅ Return normalized paths (relative, not absolute)
       const files = req.files.map(file => ({
         filename: file.filename,
         originalName: file.originalname,
-        path: `/uploads/routines/${file.filename}`, // ✅ Relative path for frontend
-        url: `/uploads/routines/${file.filename}`,  // ✅ Relative path for frontend
+        path: `/uploads/routines/${file.filename}`,
+        url: `/uploads/routines/${file.filename}`,
         size: file.size
       }));
 
       console.log('✅ Routine PDFs uploaded successfully:', files.length);
-      console.log('📄 Files:', files.map(f => f.filename).join(', '));
 
       res.json({ 
         success: true, 
@@ -116,7 +106,6 @@ router.post(
     } catch (error) {
       console.error('❌ Error uploading routine PDFs:', error);
       
-      // Clean up uploaded files if error occurs
       if (req.files) {
         for (const file of req.files) {
           try {
@@ -137,29 +126,25 @@ router.post(
 );
 
 // =======================================================================
-// ✅ EXISTING ROUTE: UPLOAD PDF FOR A SPECIFIC SUBJECT
+// ✅ UPLOAD PDF FOR A SPECIFIC SUBJECT
 // =======================================================================
-/**
- * @route   POST /api/routines/:id/upload-subject-pdf
- * @desc    Upload a PDF for a specific subject within a routine
- * @access  Private (Student)
- */
 router.post(
   '/:id/upload-subject-pdf',
   authenticateToken,
   requireRole('student'),
-  upload.single('pdf'), // Multer middleware to process the 'pdf' file
+  upload.single('pdf'),
   async (req, res, next) => {
     try {
       const { id: routineId } = req.params;
       const { subject_name } = req.body;
+
+      console.log('📤 Upload subject PDF request:', { routineId, subject_name, hasFile: !!req.file });
 
       if (!req.file) {
         return res.status(400).json({ success: false, message: 'No PDF file was uploaded.' });
       }
 
       if (!subject_name) {
-        // If no subject name is provided, clean up the uploaded file
         await fs.unlink(req.file.path);
         return res.status(400).json({ success: false, message: 'Subject name is required.' });
       }
@@ -170,34 +155,36 @@ router.post(
       });
 
       if (!routine) {
-        // If routine isn't found, clean up the uploaded file
         await fs.unlink(req.file.path);
         return res.status(404).json({ success: false, message: 'Routine not found.' });
       }
 
       const subject = routine.subjects.find(s => s.name === subject_name);
       if (!subject) {
-        // If subject isn't found, clean up the uploaded file
         await fs.unlink(req.file.path);
         return res.status(404).json({ success: false, message: 'Subject not found in this routine.' });
       }
 
-      // If the subject already has a PDF, delete the old one
+      // Delete old PDF if exists
       if (subject.pdf_path) {
         try {
-          // Use path.resolve for safety
-          const oldPath = path.resolve(process.cwd(), subject.pdf_path);
+          const oldPath = path.resolve(process.cwd(), subject.pdf_path.replace(/^\//, ''));
           await fs.unlink(oldPath);
-          console.log(`Deleted old PDF: ${oldPath}`);
+          console.log(`🗑️ Deleted old PDF: ${oldPath}`);
         } catch (err) {
-          console.error(`Could not delete old PDF, it may not exist: ${err.message}`);
+          console.error(`Could not delete old PDF: ${err.message}`);
         }
       }
 
-      // Update subject with new PDF info
-      subject.pdf_path = `/uploads/pdfs/${req.file.filename}`; // Create a URL-friendly path
-      subject.has_pdf = true;
+      // ✅ Update subject with new PDF info
+      subject.pdf_path = `/uploads/pdfs/${req.file.filename}`;
+      subject.pdf_name = req.file.originalname;
+      subject.has_pdf = true; // ✅ Set flag
+      
       await routine.save();
+
+      console.log('✅ PDF uploaded successfully for subject:', subject_name);
+      console.log('📄 PDF path:', subject.pdf_path);
 
       res.status(200).json({
         success: true,
@@ -205,69 +192,87 @@ router.post(
         routine,
       });
     } catch (error) {
-      // If any error occurs after file is uploaded, make sure to delete it
       if (req.file) {
         try {
           await fs.unlink(req.file.path);
         } catch (unlinkError) {
-          console.error('Failed to clean up uploaded file after an error:', unlinkError);
+          console.error('Failed to clean up uploaded file:', unlinkError);
         }
       }
-      console.error('Error in subject PDF upload route:', error);
+      console.error('❌ Error in subject PDF upload route:', error);
       next(error);
     }
   }
 );
 
 // -----------------------------------------------------------
-// EXISTING ROUTES (Unchanged)
+// ✅ FIXED: GET ALL ROUTINES - Returns complete subject data with PDFs
 // -----------------------------------------------------------
-
-/**
- * @route   GET /api/routines
- * @desc    Get all routines for the current student
- * @access  Private (Student)
- */
 router.get('/', authenticateToken, requireRole('student'), async (req, res, next) => {
   try {
     const routines = await Routine.find({ student_id: req.user.id })
       .sort({ created_at: -1 })
       .lean();
-    res.json({ success: true, count: routines.length, routines });
+    
+    // ✅ Ensure PDF flags are set correctly for each subject
+    const routinesWithPDFFlags = routines.map(routine => ({
+      ...routine,
+      subjects: (routine.subjects || []).map(subject => ({
+        ...subject,
+        has_pdf: !!(subject.pdf_path || subject.pdf_name), // ✅ Compute has_pdf flag
+        pdf_url: subject.pdf_path // ✅ Add pdf_url alias
+      }))
+    }));
+
+    console.log('✅ Fetched routines with PDF data:', routinesWithPDFFlags.length);
+    
+    res.json({ 
+      success: true, 
+      count: routinesWithPDFFlags.length, 
+      routines: routinesWithPDFFlags 
+    });
   } catch (error) {
-    console.error('Error fetching routines:', error);
+    console.error('❌ Error fetching routines:', error);
     next(error);
   }
 });
 
-/**
- * @route   GET /api/routines/:id
- * @desc    Get single routine by ID
- * @access  Private (Student)
- */
+// -----------------------------------------------------------
+// ✅ FIXED: GET SINGLE ROUTINE - Returns complete subject data with PDFs
+// -----------------------------------------------------------
 router.get('/:id', authenticateToken, requireRole('student'), async (req, res, next) => {
   try {
     const routine = await Routine.findOne({
       _id: req.params.id,
       student_id: req.user.id,
-    });
+    }).lean();
 
     if (!routine) {
       return res.status(404).json({ success: false, message: 'Routine not found' });
     }
 
-    res.json({ success: true, routine });
+    // ✅ Ensure PDF flags are set correctly for each subject
+    const routineWithPDFFlags = {
+      ...routine,
+      subjects: (routine.subjects || []).map(subject => ({
+        ...subject,
+        has_pdf: !!(subject.pdf_path || subject.pdf_name), // ✅ Compute has_pdf flag
+        pdf_url: subject.pdf_path // ✅ Add pdf_url alias
+      }))
+    };
+
+    console.log('✅ Fetched routine with PDF data:', routineWithPDFFlags._id);
+
+    res.json({ success: true, routine: routineWithPDFFlags });
   } catch (error) {
-    console.error('Error fetching routine:', error);
+    console.error('❌ Error fetching routine:', error);
     next(error);
   }
 });
 
-/**
- * @route   POST /api/routines
- * @desc    Create new routine
- * @access  Private (Student)
- */
+// -----------------------------------------------------------
+// CREATE ROUTINE
+// -----------------------------------------------------------
 router.post('/', authenticateToken, requireRole('student'), async (req, res, next) => {
   try {
     const { title, subjects, totalDuration } = req.body;
@@ -276,35 +281,36 @@ router.post('/', authenticateToken, requireRole('student'), async (req, res, nex
       return res.status(400).json({ message: 'Title and at least one subject are required.' });
     }
 
-   const newRoutine = new Routine({
-  student_id: req.user.id,
-  title,
-  type: req.body.type,
-  start_date: req.body.start_date,
-  end_date: req.body.end_date,
-  subjects: subjects.map(s => ({
-    name: s.name,
-    target_hours: s.target_hours
-  })),
-  times: req.body.times,
-  days_of_week: req.body.days_of_week,
-  totalDuration: req.body.totalDuration
-});
-
+    const newRoutine = new Routine({
+      student_id: req.user.id,
+      title,
+      type: req.body.type,
+      start_date: req.body.start_date,
+      end_date: req.body.end_date,
+      subjects: subjects.map(s => ({
+        name: s.name,
+        target_hours: s.target_hours,
+        has_pdf: false // ✅ Initialize as false
+      })),
+      times: req.body.times,
+      days_of_week: req.body.days_of_week,
+      totalDuration: req.body.totalDuration
+    });
 
     const savedRoutine = await newRoutine.save();
+    
+    console.log('✅ Created routine:', savedRoutine._id);
+    
     res.status(201).json({ success: true, routine: savedRoutine });
   } catch (error) {
-    console.error('Error creating routine:', error);
+    console.error('❌ Error creating routine:', error);
     next(error);
   }
 });
 
-/**
- * @route   PUT /api/routines/:id
- * @desc    Update routine
- * @access  Private (Student)
- */
+// -----------------------------------------------------------
+// UPDATE ROUTINE
+// -----------------------------------------------------------
 router.put('/:id', authenticateToken, requireRole('student'), async (req, res, next) => {
   try {
     const routine = await Routine.findOneAndUpdate(
@@ -317,18 +323,18 @@ router.put('/:id', authenticateToken, requireRole('student'), async (req, res, n
       return res.status(404).json({ success: false, message: 'Routine not found' });
     }
 
+    console.log('✅ Updated routine:', routine._id);
+
     res.json({ success: true, message: 'Routine updated successfully', routine });
   } catch (error) {
-    console.error('Error updating routine:', error);
+    console.error('❌ Error updating routine:', error);
     next(error);
   }
 });
 
-/**
- * @route   DELETE /api/routines/:id
- * @desc    Delete routine
- * @access  Private (Student)
- */
+// -----------------------------------------------------------
+// DELETE ROUTINE
+// -----------------------------------------------------------
 router.delete('/:id', authenticateToken, requireRole('student'), async (req, res, next) => {
   try {
     const routine = await Routine.findOneAndDelete({
@@ -340,7 +346,7 @@ router.delete('/:id', authenticateToken, requireRole('student'), async (req, res
       return res.status(404).json({ success: false, message: 'Routine not found' });
     }
 
-    // Clean up all associated PDFs (both routine-level and subject-level)
+    // Clean up all associated PDFs
     const filesToDelete = [];
 
     if (routine.pdf_path) {
@@ -355,15 +361,19 @@ router.delete('/:id', authenticateToken, requireRole('student'), async (req, res
 
     for (const filePath of filesToDelete) {
       try {
-        await fs.unlink(filePath);
+        const fullPath = path.resolve(process.cwd(), filePath.replace(/^\//, ''));
+        await fs.unlink(fullPath);
+        console.log(`🗑️ Deleted file: ${fullPath}`);
       } catch (err) {
         console.log(`File not found or already deleted: ${filePath}`);
       }
     }
 
+    console.log('✅ Deleted routine:', req.params.id);
+
     res.json({ success: true, message: 'Routine and associated files deleted successfully' });
   } catch (error) {
-    console.error('Error deleting routine:', error);
+    console.error('❌ Error deleting routine:', error);
     next(error);
   }
 });

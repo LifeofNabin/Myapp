@@ -106,7 +106,7 @@ const Register = () => {
             </div>
           </div>
           <h1 className="text-3xl font-bold text-gray-900 mb-2">Create Account</h1>
-          <p className="text-gray-600">Join StudyPulse today</p>
+          <p className="text-gray-600">Join StudyGuardian today</p>
         </div>
 
         {error && (

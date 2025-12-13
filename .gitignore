@@ -1,0 +1,17 @@
+# node
+node_modules/
+npm-debug.log*
+
+# env
+.env
+backend/.env
+frontend/.env
+
+# mac
+.DS_Store
+
+# history
+.history/
+
+# uploads (Render filesystem resets anyway)
+backend/uploads/

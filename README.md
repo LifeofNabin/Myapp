@@ -1,4 +1,4 @@
-# StudyPulse - Complete Setup Guide
+# studyguardian - Complete Setup Guide
 
 A comprehensive study monitoring platform with real-time engagement tracking, AI-powered insights, and structured study routines.
 
@@ -10,7 +10,7 @@ A comprehensive study monitoring platform with real-time engagement tracking, AI
 4. Create database user
 5. Use in .env:
 ```bash
-MONGODB_URI=mongodb+srv://username:password@cluster.mongodb.net/studypulse
+MONGODB_URI=mongodb+srv://username:password@cluster.mongodb.net/studyguardian
 ```
 
 ### Generating JWT Secrets
@@ -49,7 +49,7 @@ npm start
 Expected output:
 ```
 Compiled successfully!
-You can now view studypulse-frontend in the browser.
+You can now view studyguardian-frontend in the browser.
 Local: http://localhost:3000
 ```
 
@@ -62,7 +62,7 @@ Open browser at `http://localhost:3000` - You should see the login page.
 ## File Structure
 
 ```
-studypulse/
+studyguardian/
 │
 ├── backend/
 │   ├── config/
@@ -354,7 +354,7 @@ Before starting, ensure you have:
 ### Step 1: Navigate to Backend Directory
 
 ```bash
-cd studypulse/backend
+cd studyguardian/backend
 ```
 
 ### Step 2: Install Dependencies
@@ -380,10 +380,10 @@ NODE_ENV=development
 
 # MongoDB (choose one)
 # Local MongoDB:
-MONGODB_URI=mongodb://localhost:27017/studypulse
+MONGODB_URI=mongodb://localhost:27017/studyguardian
 
 # OR MongoDB Atlas:
-# MONGODB_URI=mongodb+srv://username:password@cluster.mongodb.net/studypulse
+# MONGODB_URI=mongodb+srv://username:password@cluster.mongodb.net/studyguardian
 
 # JWT Secrets (generate random strings)
 JWT_ACCESS_SECRET=your_32_character_random_string_here
@@ -451,7 +451,7 @@ Environment: development
 Open a **new terminal** and:
 
 ```bash
-cd studypulse/frontend
+cd studyguardian/frontend
 ```
 
 ### Step 2: Install Dependencies
@@ -507,7 +507,7 @@ Browser should open automatically at `http://localhost:3000`
 mongod --dbpath=/path/to/data/directory
 
 # Use in .env:
-MONGODB_URI=mongodb://localhost:27017/studypulse
+MONGODB_URI=mongodb://localhost:27017/studyguardian
 ```
 
 **Option 2: MongoDB Atlas (Cloud)**
@@ -640,7 +640,7 @@ PORT=5001
 ```bash
 # Reset database for fresh start:
 # In MongoDB shell or Compass:
-use studypulse
+use studyguardian
 db.dropDatabase()
 
 # Restart backend - collections will be recreated
